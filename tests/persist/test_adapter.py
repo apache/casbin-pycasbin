@@ -121,12 +121,19 @@ class TestQuotedPolicyFile(TestCaseBase):
         e = casbin.Enforcer(os.path.join(EXAMPLES, "basic_model.conf"), path)
         e.add_policy("bob", "a, b", "read")
         e.add_policy("bob", '"c"', "read")
+        e.add_policy("bob", "数据", "read")
         e.save_policy()
-        with open(path) as f:
-            self.assertEqual(f.read(), 'p, alice, data1, read\np, bob, "a, b", read\np, bob, """c""", read')
+        with open(path, "rb") as f:
+            self.assertEqual(
+                f.read().decode("utf-8"),
+                'p, alice, data1, read\np, bob, "a, b", read\np, bob, """c""", read\np, bob, 数据, read',
+            )
 
         e = casbin.Enforcer(os.path.join(EXAMPLES, "basic_model.conf"), path)
-        self.assertEqual(e.get_policy(), [["alice", "data1", "read"], ["bob", "a, b", "read"], ["bob", '"c"', "read"]])
+        self.assertEqual(
+            e.get_policy(),
+            [["alice", "data1", "read"], ["bob", "a, b", "read"], ["bob", '"c"', "read"], ["bob", "数据", "read"]],
+        )
         self.assertTrue(e.enforce("bob", "a, b", "read"))
         self.assertFalse(e.enforce("bob", "a", "read"))
 

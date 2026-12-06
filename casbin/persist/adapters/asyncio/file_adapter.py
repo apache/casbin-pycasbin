@@ -57,7 +57,7 @@ class AsyncFileAdapter(AsyncAdapter):
                 for pvals in ast.policy:
                     lines.append(policy_line_to_csv(key, pvals))
 
-        with open(self._file_path, "w") as file:
+        with open(self._file_path, "w", encoding="utf-8", newline="") as file:
             file.write("\n".join(lines))
 
     async def add_policy(self, sec, ptype, rule):
