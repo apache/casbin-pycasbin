@@ -69,7 +69,7 @@ class FilteredFileAdapter(FileAdapter, FilteredAdapter):
     def load_filtered_policy_file(self, model, filter, handler):
         with open(self._file_path, "rb") as file:
             for line in file:
-                line = line.decode().strip()
+                line = line.decode("utf-8-sig").strip()
                 if not line or line == "\n":
                     continue
 

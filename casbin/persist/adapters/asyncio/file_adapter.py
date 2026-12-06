@@ -47,7 +47,7 @@ class AsyncFileAdapter(AsyncAdapter):
         with open(self._file_path, "rb") as file:
             line = file.readline()
             while line:
-                load_policy_line(line.decode().strip(), model)
+                load_policy_line(line.decode("utf-8-sig").strip(), model)
                 line = file.readline()
 
     def _save_policy_file(self, model):

@@ -15,11 +15,13 @@
 # specific language governing permissions and limitations
 # under the License.
 
+import asyncio
 import os
 import tempfile
 
 import casbin
 from casbin.persist.adapter import _extract_tokens, load_policy_line, policy_line_to_csv
+from casbin.persist.adapters.filtered_file_adapter import Filter
 from tests import TestCaseBase
 
 EXAMPLES = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "examples")
@@ -115,6 +117,28 @@ class TestQuotedPolicyFile(TestCaseBase):
         e = casbin.Enforcer(os.path.join(EXAMPLES, "abac_rule_model.conf"), path)
         self.assertTrue(e.enforce(User("alice", 30), "/data1", "read"))
         self.assertFalse(e.enforce(User("bob", 10), "/data1", "read"))
+
+    def test_byte_order_mark(self):
+        fd, path = tempfile.mkstemp(suffix=".csv")
+        with os.fdopen(fd, "wb") as f:
+            f.write(b"\xef\xbb\xbfp, alice, data1, read\r\ng, bob, alice\r\n")
+        self.addCleanup(os.remove, path)
+        model = os.path.join(EXAMPLES, "rbac_model.conf")
+
+        e = casbin.Enforcer(model, path)
+        self.assertTrue(e.enforce("alice", "data1", "read"))
+        self.assertTrue(e.enforce("bob", "data1", "read"))
+
+        e = casbin.Enforcer(model, casbin.persist.adapters.FilteredFileAdapter(path))
+        f = Filter()
+        f.P = ["alice"]
+        f.G = []
+        e.load_filtered_policy(f)
+        self.assertTrue(e.enforce("alice", "data1", "read"))
+
+        e = casbin.AsyncEnforcer(model, path)
+        asyncio.run(e.load_policy())
+        self.assertTrue(e.enforce("alice", "data1", "read"))
 
     def test_save_and_load_back(self):
         path = self.policy_file("p, alice, data1, read\n")
