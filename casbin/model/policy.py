@@ -123,15 +123,17 @@ class Policy:
         if ptype not in self[sec]:
             return False
 
-        return rule in self[sec][ptype].policy
+        return self[sec][ptype].has_rule(rule)
 
     def add_policy(self, sec, ptype, rule):
         """adds a policy rule to the model."""
         assertion = self[sec][ptype]
-        if not self.has_policy(sec, ptype, rule):
-            assertion.policy.append(rule)
-        else:
+        if self.has_policy(sec, ptype, rule):
             return False
+        counts = assertion.rule_counts()
+        assertion.policy.append(rule)
+        if counts is not None:
+            counts.add(rule)
 
         if sec == "p" and assertion.priority_index >= 0:
             try:
@@ -158,6 +160,7 @@ class Policy:
 
         assertion.policy_map[DEFAULT_SEP.join(rule)] = len(assertion.policy) - 1
         assertion.policy_version += 1
+        assertion.commit_rule_counts(counts)
         return True
 
     def add_policies(self, sec, ptype, rules):
@@ -167,7 +170,7 @@ class Policy:
         """
         assertion = self[sec][ptype]
         rules = list(rules)
-        policy_keys = {tuple(rule) for rule in assertion.policy}
+        policy_keys = self._policy_keys(assertion)
 
         for rule in rules:
             if tuple(rule) in policy_keys:
@@ -189,9 +192,9 @@ class Policy:
         """
         assertion = self[sec][ptype]
         rules = list(rules)
-        policy_keys = {tuple(rule) for rule in assertion.policy}
 
         if sec == "p" and assertion.priority_index >= 0:
+            policy_keys = {tuple(rule) for rule in assertion.policy}
             rules_added = False
             for rule in rules:
                 key = tuple(rule)
@@ -202,21 +205,35 @@ class Policy:
                 rules_added = True
             return rules_added
 
+        policy_keys = self._policy_keys(assertion)
+
         return self._append_policies(assertion, rules, policy_keys)
 
     @staticmethod
+    def _policy_keys(assertion):
+        counts = assertion.rule_counts()
+        if counts is None:
+            return {tuple(rule) for rule in assertion.policy}
+        return counts
+
+    @staticmethod
     def _append_policies(assertion, rules, policy_keys):
+        counts = policy_keys if isinstance(policy_keys, dict) else None
         rules_added = False
         for rule in rules:
             key = tuple(rule)
             if key in policy_keys:
                 continue
-            policy_keys.add(key)
+            if counts is not None:
+                counts.add(rule)
+            else:
+                policy_keys.add(key)
             assertion.policy.append(rule)
             assertion.policy_map[DEFAULT_SEP.join(rule)] = len(assertion.policy) - 1
             rules_added = True
         if rules_added:
             assertion.policy_version += 1
+            assertion.commit_rule_counts(counts)
         return rules_added
 
     def update_policy(self, sec, ptype, old_rule, new_rule):
@@ -229,21 +246,22 @@ class Policy:
 
         ast = self[sec][ptype]
 
-        if old_rule in ast.policy:
-            rule_index = ast.policy.index(old_rule)
-        else:
+        if not ast.has_rule(old_rule):
             return False
+        rule_index = ast.policy.index(old_rule)
 
         if "p_priority" in ast.tokens:
             priority_index = ast.tokens.index("p_priority")
-            if old_rule[priority_index] == new_rule[priority_index]:
-                ast.policy[rule_index] = new_rule
-            else:
+            if old_rule[priority_index] != new_rule[priority_index]:
                 raise Exception("New rule should have the same priority with old rule.")
-        else:
-            ast.policy[rule_index] = new_rule
 
+        counts = ast.rule_counts()
+        ast.policy[rule_index] = new_rule
+        if counts is not None:
+            counts.discard(old_rule)
+            counts.add(new_rule)
         ast.policy_version += 1
+        ast.commit_rule_counts(counts)
         return True
 
     def update_policies(self, sec, ptype, old_rules, new_rules):
@@ -285,22 +303,35 @@ class Policy:
         if not self.has_policy(sec, ptype, rule):
             return False
 
-        self[sec][ptype].policy.remove(rule)
-        self[sec][ptype].policy_version += 1
+        assertion = self[sec][ptype]
+        counts = assertion.rule_counts()
+        assertion.policy.remove(rule)
+        if counts is not None:
+            counts.discard(rule)
+        assertion.policy_version += 1
+        assertion.commit_rule_counts(counts)
 
-        return rule not in self[sec][ptype].policy
+        return not assertion.has_rule(rule)
 
     def remove_policies(self, sec, ptype, rules):
         """RemovePolicies removes policy rules from the model."""
 
+        if sec not in self.keys() or ptype not in self[sec]:
+            return False
+        assertion = self[sec][ptype]
+        counts = assertion.rule_counts()
         for rule in rules:
             if not self.has_policy(sec, ptype, rule):
                 return False
-            self[sec][ptype].policy.remove(rule)
-            if rule in self[sec][ptype].policy:
+            assertion.policy.remove(rule)
+            if counts is not None:
+                counts.discard(rule)
+                assertion.commit_rule_counts(counts)
+            if assertion.has_rule(rule):
                 return False
 
-        self[sec][ptype].policy_version += 1
+        assertion.policy_version += 1
+        assertion.commit_rule_counts(counts)
         return True
 
     def remove_policies_with_effected(self, sec, ptype, rules):

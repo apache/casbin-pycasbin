@@ -328,6 +328,29 @@ class TestPolicy(TestCase):
         self.assertFalse(m.has_policy("p", "p", rule))
         self.assertFalse(m.remove_policy("p", "p", rule))
 
+    def test_has_policy_follows_policy_changes(self):
+        m = Model()
+        m.load_model(get_examples("basic_model.conf"))
+
+        rule = ["admin", "data1", "read"]
+        m["p"]["p"].policy.append(list(rule))
+        m["p"]["p"].policy.append(list(rule))
+        self.assertTrue(m.has_policy("p", "p", rule))
+
+        self.assertFalse(m.remove_policy("p", "p", rule))
+        self.assertTrue(m.has_policy("p", "p", rule))
+        self.assertTrue(m.remove_policy("p", "p", rule))
+        self.assertFalse(m.has_policy("p", "p", rule))
+
+        m.add_policy("p", "p", rule)
+        self.assertTrue(m.update_policy("p", "p", rule, ["bob", "data1", "read"]))
+        self.assertFalse(m.has_policy("p", "p", rule))
+        self.assertTrue(m.has_policy("p", "p", ["bob", "data1", "read"]))
+
+        m.remove_filtered_policy("p", "p", 0, "bob")
+        self.assertFalse(m.has_policy("p", "p", ["bob", "data1", "read"]))
+        self.assertTrue(m.add_policy("p", "p", ["bob", "data1", "read"]))
+
     def test_remove_filtered_policy(self):
         m = Model()
         m.load_model(get_examples("rbac_with_domains_model.conf"))

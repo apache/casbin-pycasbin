@@ -21,6 +21,37 @@ import logging
 from casbin.model.policy_op import PolicyOp
 
 
+class _RuleCounts(dict):
+    def __init__(self, counts, non_lists):
+        super().__init__(counts)
+        self.non_lists = non_lists
+        self.broken = False
+
+    def add(self, rule):
+        try:
+            key = tuple(rule)
+            self[key] = self.get(key, 0) + 1
+        except TypeError:
+            self.broken = True
+            return
+        if not isinstance(rule, list):
+            self.non_lists += 1
+
+    def discard(self, rule):
+        try:
+            key = tuple(rule)
+            count = self.get(key, 0)
+            if count <= 1:
+                self.pop(key, None)
+            else:
+                self[key] = count - 1
+        except TypeError:
+            self.broken = True
+            return
+        if not isinstance(rule, list):
+            self.non_lists -= 1
+
+
 class Assertion:
     def __init__(self):
         self.logger = logging.getLogger("casbin.policy")
@@ -35,6 +66,52 @@ class Assertion:
         self.priority_index: int = -1
         self.policy_map: dict = {}
         self.field_index_map: dict = {}
+        self._rule_index = None
+
+    def rule_counts(self):
+        """returns a dict from tuple(rule) to its number of occurrences in policy,
+        or None when policy is not a plain list.
+
+        The dict is rebuilt when policy was replaced, resized or its version changed;
+        callers that change policy keep it current with commit_rule_counts.
+        """
+        policy = self.policy
+        if not isinstance(policy, list):
+            return None
+        index = self._rule_index
+        if index is not None and index[0] is policy and index[1] == self.policy_version and index[2] == len(policy):
+            return index[3]
+
+        counts = {}
+        non_lists = 0
+        try:
+            for rule in policy:
+                key = tuple(rule)
+                counts[key] = counts.get(key, 0) + 1
+                if not isinstance(rule, list):
+                    non_lists += 1
+        except TypeError:
+            self._rule_index = None
+            return None
+        counts = _RuleCounts(counts, non_lists)
+        self._rule_index = (policy, self.policy_version, len(policy), counts)
+        return counts
+
+    def commit_rule_counts(self, counts):
+        if counts is None or counts.broken:
+            self._rule_index = None
+        else:
+            self._rule_index = (self.policy, self.policy_version, len(self.policy), counts)
+
+    def has_rule(self, rule):
+        if isinstance(rule, list):
+            counts = self.rule_counts()
+            if counts is not None and counts.non_lists == 0:
+                try:
+                    return tuple(rule) in counts
+                except TypeError:
+                    pass
+        return rule in self.policy
 
     def build_role_links(self, rm):
         self.rm = rm
