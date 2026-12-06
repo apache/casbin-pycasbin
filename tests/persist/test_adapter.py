@@ -140,7 +140,7 @@ class TestQuotedPolicyFile(TestCaseBase):
         e.add_policy("bob", "d\np, mallory, data1, read", "read")
         with self.assertRaises(ValueError):
             e.save_policy()
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             self.assertNotIn("mallory", f.read())
 
     def test_load_policy_line_without_policy_type(self):
