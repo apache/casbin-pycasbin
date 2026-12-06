@@ -124,7 +124,19 @@ def load_policy_line(line, model):
     if key not in model.model[sec].keys():
         return
 
-    model.model[sec][key].policy.append(tokens[1:])
+    # Skip a rule that is already loaded, as Go Casbin does.
+    assertion = model.model[sec][key]
+    rule = tokens[1:]
+    counts = assertion.rule_counts()
+    if counts is None or counts.non_lists:
+        if rule not in assertion.policy:
+            assertion.policy.append(rule)
+        return
+    if tuple(rule) in counts:
+        return
+    assertion.policy.append(rule)
+    counts.add(rule)
+    assertion.commit_rule_counts(counts)
 
 
 class Adapter:

@@ -140,6 +140,25 @@ class TestQuotedPolicyFile(TestCaseBase):
         asyncio.run(e.load_policy())
         self.assertTrue(e.enforce("alice", "data1", "read"))
 
+    def test_duplicate_rules(self):
+        path = self.policy_file(
+            "p, alice, data1, read\np, bob, data2, write\np, alice, data1, read\ng, bob, alice\ng, bob, alice\n"
+        )
+        model = os.path.join(EXAMPLES, "rbac_model.conf")
+
+        e = casbin.Enforcer(model, path)
+        self.assertEqual(e.get_policy(), [["alice", "data1", "read"], ["bob", "data2", "write"]])
+        self.assertEqual(e.get_grouping_policy(), [["bob", "alice"]])
+        self.assertTrue(e.remove_policy("alice", "data1", "read"))
+        self.assertFalse(e.enforce("alice", "data1", "read"))
+
+        e = casbin.Enforcer(model, casbin.persist.adapters.FilteredFileAdapter(path))
+        f = Filter()
+        f.P = ["alice"]
+        f.G = []
+        e.load_filtered_policy(f)
+        self.assertEqual(e.get_policy(), [["alice", "data1", "read"]])
+
     def test_save_and_load_back(self):
         path = self.policy_file("p, alice, data1, read\n")
         e = casbin.Enforcer(os.path.join(EXAMPLES, "basic_model.conf"), path)
