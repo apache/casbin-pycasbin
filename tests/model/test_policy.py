@@ -15,9 +15,10 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from unittest import TestCase
+import random
+from unittest import TestCase, mock
 
-from casbin.model import Model
+from casbin.model import Model, Policy
 from tests.test_enforcer import get_examples
 
 
@@ -350,6 +351,56 @@ class TestPolicy(TestCase):
         m.remove_filtered_policy("p", "p", 0, "bob")
         self.assertFalse(m.has_policy("p", "p", ["bob", "data1", "read"]))
         self.assertTrue(m.add_policy("p", "p", ["bob", "data1", "read"]))
+
+    def test_remove_policies_matches_remove_policy_loop(self):
+        rnd = random.Random(0)
+        rules = [["u%d" % rnd.randrange(50), "r%d" % rnd.randrange(20)] for _ in range(300)]
+        for _ in range(20):
+            bulk, loop = Model(), Model()
+            for m in (bulk, loop):
+                m.load_model(get_examples("rbac_model.conf"))
+                m.add_policies("g", "g", rules)
+            victims = rnd.sample(bulk.get_policy("g", "g"), rnd.randrange(1, 60))
+            with mock.patch.object(Policy, "has_policy", side_effect=AssertionError("took the slow loop")):
+                self.assertTrue(bulk.remove_policies("g", "g", victims))
+            for v in victims:
+                self.assertTrue(loop.remove_policy("g", "g", v))
+            self.assertEqual(bulk.get_policy("g", "g"), loop.get_policy("g", "g"))
+            self.assertEqual(bulk["g"]["g"].policy_version, loop["g"]["g"].policy_version - len(victims) + 1)
+            self.assertTrue(all(not bulk.has_policy("g", "g", v) for v in victims))
+            self.assertTrue(bulk.add_policy("g", "g", victims[0]))
+
+    @staticmethod
+    def _removes(m, rules):
+        """whether remove_policies reports success; the one-by-one loop raises ValueError on a stale index."""
+        try:
+            return m.remove_policies("g", "g", rules)
+        except ValueError:
+            return False
+
+    def test_remove_policies_with_stale_index_falls_back_to_the_loop(self):
+        m = Model()
+        m.load_model(get_examples("rbac_model.conf"))
+        m.add_policies("g", "g", [["a", "r1"], ["b", "r2"]])
+        m["g"]["g"].policy[0][1] = "rX"  # an in-place edit the rule index cannot see
+
+        self.assertFalse(self._removes(m, [["a", "r1"]]))
+        self.assertEqual(m.get_policy("g", "g"), [["a", "rX"], ["b", "r2"]])
+
+        # a duplicate made in place must not stand in for a missing rule
+        m = Model()
+        m.load_model(get_examples("rbac_model.conf"))
+        m.add_policies("g", "g", [["a", "r1"], ["b", "r2"], ["c", "r3"]])
+        m["g"]["g"].policy[1][:] = ["a", "r1"]
+        self.assertFalse(self._removes(m, [["a", "r1"], ["b", "r2"]]))
+
+        # an unhashable field made in place: the loop still removes by ==
+        m = Model()
+        m.load_model(get_examples("rbac_model.conf"))
+        m.add_policies("g", "g", [["a", "r1"], ["b", "r2"]])
+        m["g"]["g"].policy[1][1] = ["x"]
+        self.assertTrue(m.remove_policies("g", "g", [["a", "r1"]]))
+        self.assertEqual(m.get_policy("g", "g"), [["b", ["x"]]])
 
     def test_remove_filtered_policy(self):
         m = Model()
