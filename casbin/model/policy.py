@@ -320,6 +320,9 @@ class Policy:
             return False
         assertion = self[sec][ptype]
         counts = assertion.rule_counts()
+        rules = list(rules)
+        if self._remove_unique_rules(assertion, counts, rules):
+            return True
         for rule in rules:
             if not self.has_policy(sec, ptype, rule):
                 return False
@@ -330,6 +333,38 @@ class Policy:
             if assertion.has_rule(rule):
                 return False
 
+        assertion.policy_version += 1
+        assertion.commit_rule_counts(counts)
+        return True
+
+    @staticmethod
+    def _remove_unique_rules(assertion, counts, rules):
+        """removes rules in one pass when that ends exactly as the one-by-one loop in remove_policies would:
+        every rule is a list that is requested once and stored once. Returns False, changing nothing, otherwise.
+        """
+        if counts is None or counts.non_lists or not all(isinstance(rule, list) for rule in rules):
+            return False
+        try:
+            keys = {tuple(rule) for rule in rules}
+            if len(keys) != len(rules) or any(counts.get(key) != 1 for key in keys):
+                return False
+            # check the list itself too: the index goes stale when a stored rule is edited in place
+            kept, found = [], set()
+            for rule in assertion.policy:
+                key = tuple(rule)
+                if key not in keys:
+                    kept.append(rule)
+                elif key in found or not isinstance(rule, list):
+                    return False
+                else:
+                    found.add(key)
+        except TypeError:  # an unhashable field: the index cannot answer
+            return False
+        if len(found) != len(keys):
+            return False
+        assertion.policy[:] = kept
+        for rule in rules:
+            counts.discard(rule)
         assertion.policy_version += 1
         assertion.commit_rule_counts(counts)
         return True
