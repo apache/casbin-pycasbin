@@ -60,6 +60,8 @@ DEFAULT_LOGGING = {
 
 
 def configure_logging(logging_config=None):
+    for logger_name in DEFAULT_LOGGING["loggers"].keys():
+        logging.getLogger(logger_name).setLevel(logging.NOTSET)
     if logging_config:
         logging.config.dictConfig(logging_config)
     else:
@@ -68,4 +70,4 @@ def configure_logging(logging_config=None):
 
 def disabled_logging():
     for logger_name in DEFAULT_LOGGING["loggers"].keys():
-        logging.getLogger(logger_name).disabled = True
+        logging.getLogger(logger_name).setLevel(logging.CRITICAL + 1)

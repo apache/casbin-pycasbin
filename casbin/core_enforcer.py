@@ -70,6 +70,11 @@ class CoreEnforcer:
     auto_notify_watcher = False
 
     def __init__(self, model=None, adapter=None, enable_log=False, logging_config: dict = None):
+        if enable_log:
+            configure_logging(logging_config)
+        else:
+            disabled_logging()
+
         self.logger = logging.getLogger("casbin.enforcer")
         self._policy_indexes = {}
         self._policy_deny_cache = {}
@@ -84,11 +89,6 @@ class CoreEnforcer:
                 raise RuntimeError("Invalid parameters for enforcer.")
             else:
                 self.init_with_model_and_adapter(model, adapter)
-
-        if enable_log:
-            configure_logging(logging_config)
-        else:
-            disabled_logging()
 
     def init_with_file(self, model_path, policy_path):
         """initializes an enforcer with a model file and a policy file."""
