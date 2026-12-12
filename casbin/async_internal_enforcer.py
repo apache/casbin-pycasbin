@@ -49,38 +49,16 @@ class AsyncInternalEnforcer(CoreEnforcer):
 
     async def load_policy(self):
         """async reloads the policy from file/database."""
-        need_to_rebuild = False
         new_model = copy.deepcopy(self.model)
         new_model.clear_policy()
 
-        try:
-            await self.adapter.load_policy(new_model)
+        await self.adapter.load_policy(new_model)
 
-            new_model.sort_policies_by_subject_hierarchy()
+        new_model.sort_policies_by_subject_hierarchy()
 
-            new_model.sort_policies_by_priority()
+        new_model.sort_policies_by_priority()
 
-            new_model.print_policy()
-
-            if self.auto_build_role_links:
-                need_to_rebuild = True
-                for rm in self.rm_map.values():
-                    rm.clear()
-                if len(self.rm_map) != 0:
-                    new_model.build_role_links(self.rm_map)
-
-                for crm in self.cond_rm_map.values():
-                    crm.clear()
-                if len(self.cond_rm_map) != 0:
-                    new_model.build_conditional_role_links(self.cond_rm_map)
-
-            self.model = new_model
-
-        except Exception as e:
-            if self.auto_build_role_links and need_to_rebuild:
-                self.build_role_links()
-
-            raise e
+        self._apply_loaded_model(new_model)
 
     async def load_filtered_policy(self, filter):
         """async reloads a filtered policy from file/database."""

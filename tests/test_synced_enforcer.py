@@ -16,9 +16,10 @@
 # under the License.
 
 import threading
-from unittest import TestCase
+from unittest import TestCase, mock
 
 import casbin
+from casbin.synced_enforcer import _CountedWriteLock
 from tests.test_enforcer import get_examples
 
 
@@ -144,3 +145,96 @@ class TestSyncedEnforcerWatcher(TestCase):
         subscriber.join(timeout=10)
         self.assertFalse(subscriber.is_alive(), "the update callback deadlocked against the enforcer lock")
         self.assertEqual(w.updates, ["update"])
+
+
+class ListAdapter(casbin.persist.Adapter):
+    """keeps the rules in a list, and can be held inside load_policy or made to fail there."""
+
+    def __init__(self, rules):
+        self.rules = [list(r) for r in rules]
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.release.set()
+        self.error = None
+
+    def load_policy(self, model):
+        rows = list(self.rules)
+        self.started.set()
+        self.release.wait(timeout=5)
+        if self.error:
+            raise self.error
+        for rule in rows:
+            casbin.persist.load_policy_line(", ".join(rule), model)
+
+    def add_policy(self, sec, ptype, rule):
+        self.rules.append([ptype] + list(rule))
+
+
+class TestSyncedEnforcerLoadPolicy(TestCase):
+    def get_enforcer(self, adapter, cls=casbin.SyncedEnforcer):
+        return cls(get_examples("rbac_model.conf"), adapter)
+
+    def test_enforce_is_not_blocked_by_a_slow_load(self):
+        adapter = ListAdapter([["p", "alice", "data1", "read"]])
+        e = self.get_enforcer(adapter)
+
+        adapter.started.clear()
+        adapter.release.clear()
+        loader = threading.Thread(target=e.load_policy, daemon=True)
+        loader.start()
+        self.assertTrue(adapter.started.wait(timeout=5))
+
+        answered = threading.Event()
+        checker = threading.Thread(target=lambda: e.enforce("alice", "data1", "read") and answered.set(), daemon=True)
+        checker.start()
+        checker.join(timeout=5)
+        self.assertTrue(answered.is_set(), "enforce waited for the adapter")
+
+        adapter.release.set()
+        loader.join(timeout=5)
+        self.assertFalse(loader.is_alive())
+
+    def test_failed_load_keeps_the_policy(self):
+        adapter = ListAdapter([["p", "alice", "data1", "read"], ["g", "bob", "admin"], ["p", "admin", "data2", "read"]])
+        e = self.get_enforcer(adapter)
+        self.assertTrue(e.enforce("bob", "data2", "read"))
+
+        adapter.error = RuntimeError("connection lost")
+        with self.assertRaises(RuntimeError):
+            e.load_policy()
+
+        self.assertTrue(e.enforce("alice", "data1", "read"))
+        self.assertTrue(e.enforce("bob", "data2", "read"))
+
+    def test_write_during_load_is_not_lost(self):
+        adapter = ListAdapter([["p", "alice", "data1", "read"]])
+        e = self.get_enforcer(adapter)
+
+        original_enter = _CountedWriteLock.__enter__
+        injected = []
+
+        def enter(lock):
+            # load_policy has read the rows and is about to swap them in: another thread
+            # adds a rule right now, which those rows do not have
+            if not injected:
+                injected.append(True)
+                writer = threading.Thread(target=e.add_policy, args=("bob", "data2", "write"))
+                writer.start()
+                writer.join(timeout=5)
+            return original_enter(lock)
+
+        with mock.patch.object(_CountedWriteLock, "__enter__", enter):
+            e.load_policy()
+
+        self.assertTrue(injected)
+        self.assertTrue(e.enforce("bob", "data2", "write"))
+        self.assertTrue(e.enforce("alice", "data1", "read"))
+
+    def test_cached_enforcer_drops_its_cache_on_reload(self):
+        adapter = ListAdapter([["p", "alice", "data1", "read"]])
+        e = self.get_enforcer(adapter, casbin.SyncedCachedEnforcer)
+        self.assertTrue(e.enforce("alice", "data1", "read"))
+
+        adapter.rules = []
+        e.load_policy()
+        self.assertFalse(e.enforce("alice", "data1", "read"))

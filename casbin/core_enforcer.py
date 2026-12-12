@@ -418,17 +418,26 @@ class CoreEnforcer:
 
     def load_policy(self):
         """reloads the policy from file/database."""
-        need_to_rebuild = False
+        self._apply_loaded_model(self._load_policy_from_adapter())
+
+    def _load_policy_from_adapter(self):
+        """reads the policy into a copy of the model, leaving the enforcer untouched."""
         new_model = copy.deepcopy(self.model)
         new_model.clear_policy()
 
+        self.adapter.load_policy(new_model)
+
+        new_model.sort_policies_by_subject_hierarchy()
+
+        new_model.sort_policies_by_priority()
+
+        return new_model
+
+    def _apply_loaded_model(self, new_model):
+        """installs a model returned by _load_policy_from_adapter."""
+        need_to_rebuild = False
+
         try:
-            self.adapter.load_policy(new_model)
-
-            new_model.sort_policies_by_subject_hierarchy()
-
-            new_model.sort_policies_by_priority()
-
             new_model.print_policy()
 
             if self.auto_build_role_links:

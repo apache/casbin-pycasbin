@@ -112,6 +112,20 @@ class _NotifyAfterUnlock:
         return False
 
 
+class _CountedWriteLock(_NotifyAfterUnlock):
+    """the write lock, counting how often it has been taken, so that load_policy can tell
+    whether the policy changed while it was reading the adapter."""
+
+    def __init__(self, lock, notifier):
+        super().__init__(lock, notifier)
+        self.count = 0
+
+    def __enter__(self):
+        super().__enter__()
+        self.count += 1
+        return self
+
+
 class _DeferredWatcher:
     """stands in for the user's watcher on the wrapped enforcer, and routes every call it
     makes through a _DeferredNotifier."""
@@ -153,7 +167,7 @@ class SyncedEnforcer:
         self._rwlock = RWLockWrite()
         self._notifier = _DeferredNotifier()
         self._rl = _NotifyAfterUnlock(self._rwlock.gen_rlock(), self._notifier)
-        self._wl = _NotifyAfterUnlock(self._rwlock.gen_wlock(), self._notifier)
+        self._wl = _CountedWriteLock(self._rwlock.gen_wlock(), self._notifier)
         self._watcher = None
         self._auto_loading = AtomicBool(False)
         self._auto_loading_thread = None
@@ -251,9 +265,22 @@ class SyncedEnforcer:
             return self._e.clear_policy()
 
     def load_policy(self):
-        """reloads the policy from file/database."""
+        """reloads the policy from file/database.
+
+        The adapter is read under the read lock, so enforce() keeps answering from the
+        current policy while the database is queried, and the write lock is only taken to
+        swap the new policy in. A failed read leaves the current policy in place.
+        """
+        with self._rl:
+            writes = self._wl.count
+            new_model = self._e._load_policy_from_adapter()
+
         with self._wl:
-            return self._e.load_policy()
+            if self._wl.count != writes + 1:
+                # the policy was changed between the two locks, and the rows read may not
+                # include that change, so read again with writers kept out
+                return self._e.load_policy()
+            return self._e._apply_loaded_model(new_model)
 
     def load_filtered_policy(self, filter):
         """ "reloads a filtered policy from file/database."""

@@ -77,6 +77,13 @@ class CacheSupport:
             self._cache_epoch += 1
             self._cache.clear()
 
+    def _apply_loaded_model(self, new_model):
+        # SyncedCachedEnforcer reloads through this rather than load_policy
+        try:
+            return super()._apply_loaded_model(new_model)
+        finally:
+            self.invalidate_cache()
+
     def _policy_version(self):
         """identifies the policy that decisions are cached for. It changes whenever the
         cache is invalidated or a policy rule of the model is added, updated or removed."""

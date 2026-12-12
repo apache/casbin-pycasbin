@@ -571,7 +571,7 @@ class TestCacheInvalidation(TestCase):
         """
         mutating = re.compile(
             r"^(_add_polic|_update_polic|_update_filtered|_remove_polic|_remove_filtered"
-            r"|load_policy|load_filtered_policy|load_increment|clear_policy)"
+            r"|_apply_loaded|load_policy|load_filtered_policy|load_increment|clear_policy)"
         )
 
         for cached_cls, base_cls in ((casbin.CachedEnforcer, Enforcer), (casbin.AsyncCachedEnforcer, AsyncEnforcer)):
