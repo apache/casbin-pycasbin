@@ -26,6 +26,10 @@ from casbin.rbac import ConditionalRoleManager as CRM
 Link = namedtuple("Link", ["user", "role"])
 
 
+def _names_equal(name1, name2):
+    return name1 == name2
+
+
 class MatchOrder(Enum):
     STR_PATTERN = 0
     PATTERN_STR = 1
@@ -233,6 +237,35 @@ class RoleManager(RM):
     def get_roles(self, name, *domain):
         return self._query([name], lambda user: [r.name for r in user.roles])
 
+    def get_linked_roles(self, name, *domain):
+        """returns name and every role that name inherits within the maximum hierarchy level,
+        that is, exactly the names n for which has_link(name, n) is true. It returns None when
+        a matching function is set, because has_link then also holds for names matching a pattern."""
+        if self.matching_func is not None and self.matching_func is not _names_equal:
+            return None
+        if self.max_hierarchy_level <= 0:
+            return []
+
+        res = [name]
+        with self._query_lock:
+            user = self.all_roles.get(name)
+            if user is None:
+                return res
+            seen = {name}
+            current = [user]
+            for _ in range(self.max_hierarchy_level - 1):
+                next_roles = []
+                for role in current:
+                    for r in list(role.roles):
+                        if r.name not in seen:
+                            seen.add(r.name)
+                            res.append(r.name)
+                            next_roles.append(r)
+                if not next_roles:
+                    break
+                current = next_roles
+        return res
+
     def get_users(self, name, *domain):
         return self._query([name], lambda role: [u.name for u in role.users])
 
@@ -255,7 +288,7 @@ class DomainManagerBase(RM):
         self.max_hierarchy_level = max_hierarchy_level
         self.matching_func = None
         self.domain_matching_func = None
-        self.matching_func = lambda name1, name2: name1 == name2
+        self.matching_func = _names_equal
 
     def add_matching_func(self, fn):
         self.matching_func = fn
@@ -335,6 +368,13 @@ class DomainManagerBase(RM):
     def get_users(self, name, *domain):
         rm = self._get_role_manager(*domain)
         return rm.get_users(name)
+
+    def get_linked_roles(self, name, *domain):
+        """returns name and every role that name inherits in the domain, that is,
+        exactly the names n for which has_link(name, n, domain) is true."""
+        if self.matching_func is not None and self.matching_func is not _names_equal:
+            return None
+        return self._get_role_manager(*domain).get_linked_roles(name)
 
     def print_roles(self):
         pass
@@ -461,6 +501,10 @@ class ConditionalRoleManager(RoleManager, CRM):
                 next_roles.update(set(linked_role))
 
         return self._has_link(target_name, next_roles, level - 1, *domains)
+
+    def get_linked_roles(self, name, *domains):
+        """returns None because links can depend on conditions."""
+        return None
 
     def get_next_roles(self, current_role, next_role, domains):
         next_roles = list()
@@ -637,6 +681,10 @@ class ConditionalDomainManager(DomainManager, ConditionalRoleManager):
         domain = self._get_domain(*domain)
         rm = self._get_conditional_role_manager(domain)
         return rm.get_users(name, domain)
+
+    def get_linked_roles(self, name, *domain):
+        """returns None because links can depend on conditions."""
+        return None
 
     def add_link(self, name1, name2, *domain):
         domain = self._get_domain(*domain)

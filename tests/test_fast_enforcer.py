@@ -50,6 +50,7 @@ class TestFastEnforcer(TestCaseBase):
             get_examples("performance/rbac_with_pattern_large_scale_policy.csv"),
             [2, 1],
         )
+        e1._matcher_index_disabled = True
         N = 5
         t_e1_list = []
         t_e2_list = []

@@ -22,10 +22,14 @@ from functools import lru_cache
 
 from casbin.effect import (
     AllowAndDenyEffector,
+    AllowOverrideEffector,
+    DenyOverrideEffector,
     Effector,
+    PriorityEffector,
     effect_to_bool,
     get_effector,
 )
+from casbin.matcher_index import MatcherIndex, MIN_INDEXED_POLICY_SIZE
 from casbin.model import Model, FunctionMap
 from casbin.persist import Adapter
 from casbin.persist.adapters import FileAdapter
@@ -33,6 +37,8 @@ from casbin.policy_index import PolicyIndex, policy_matches_bucket
 from casbin.rbac import default_role_manager
 from casbin.util import generate_g_function, SimpleEval, util, generate_conditional_g_function, key_match
 from casbin.util.log import configure_logging, disabled_logging
+
+_DEFAULT_EFFECTORS = (AllowOverrideEffector, DenyOverrideEffector, AllowAndDenyEffector, PriorityEffector)
 
 
 class EnforceContext:
@@ -78,6 +84,8 @@ class CoreEnforcer:
         self.logger = logging.getLogger("casbin.enforcer")
         self._policy_indexes = {}
         self._policy_deny_cache = {}
+        self._matcher_index = MatcherIndex()
+        self._matcher_index_disabled = False
         if isinstance(model, str):
             if isinstance(adapter, str):
                 self.init_with_file(model, adapter)
@@ -322,6 +330,7 @@ class CoreEnforcer:
         for index in self._policy_indexes.values():
             index.reset()
         self._policy_deny_cache.clear()
+        self._matcher_index.reset()
 
     def _policy_has_deny(self, ptype, p_tokens):
         assertion = self.model["p"][ptype]
@@ -647,8 +656,18 @@ class CoreEnforcer:
             bucket_ids = policy_index.ensure_built(self.model["p"][ptype])
             request_bucket, use_policy_index = policy_index.request_bucket(rvals)
 
-        shortcut_allow_and_deny = False
         effector = self._get_effector(etype)
+
+        candidates = None
+        if (
+            policy_index is None
+            and policy_len >= MIN_INDEXED_POLICY_SIZE
+            and not self._matcher_index_disabled
+            and type(effector) in _DEFAULT_EFFECTORS
+        ):
+            candidates = self._matcher_index.candidates(self.model, exp_string, rtype, ptype, rvals)
+
+        shortcut_allow_and_deny = False
         if policy_len != 0 and type(effector) is AllowAndDenyEffector:
             has_deny, all_valid = self._policy_has_deny(ptype, p_tokens)
             shortcut_allow_and_deny = all_valid and not has_deny
@@ -656,7 +675,15 @@ class CoreEnforcer:
         explain_index = -1
         allow_index = -1
         if not 0 == policy_len:
-            for i, pvals in enumerate(self.model["p"][ptype].policy):
+            policy = self.model["p"][ptype].policy
+            if candidates is None:
+                rules = enumerate(policy)
+            else:
+                rules = [(i, policy[i]) for i in candidates]
+                if not rules:
+                    policy_effects.add(Effector.INDETERMINATE)
+
+            for i, pvals in rules:
                 if len(p_tokens) != len(pvals):
                     raise RuntimeError("invalid policy size")
 
