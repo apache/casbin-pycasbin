@@ -247,6 +247,26 @@ class TestRoleManager(TestCase):
         rm.add_link("u1", r"g\d+")
         self.assertTrue(rm.has_link("u1", "root"))
 
+    def test_matching_func_delete_link(self):
+        rm = self.get_role_manager()
+        rm.add_matching_func(regex_match_func)
+
+        rm.add_link("u1", "g1")
+        rm.add_link("u3", "g2")
+        rm.add_link(r"u\d+", "g2")
+        rm.add_link("g2", r"r\d+")
+        rm.add_link("r1", "root")
+
+        rm.delete_link(r"u\d+", "g2")
+        self.assertFalse(rm.has_link("u1", "g2"))
+        self.assertFalse(rm.has_link("u2", "g2"))
+        self.assertTrue(rm.has_link("u3", "g2"))
+        self.assertTrue(rm.has_link("u3", "root"))
+
+        rm.delete_link("g2", r"r\d+")
+        self.assertFalse(rm.has_link("u3", "root"))
+        self.assertTrue(rm.has_link("u1", "g1"))
+
     def test_concurrent_has_link_with_matching_func(self):
         def matching_func(*args):
             time.sleep(0.01)

@@ -208,16 +208,19 @@ class RoleManager(RM):
             return
         del self.all_links[Link(name1, name2)]
 
+        if self.matching_func != None:
+            # Links copied through patterns may also come from other links, so rebuild from the remaining ones.
+            old_roles = self.all_roles
+            self._rebuild()
+            for name, src in old_roles.items():
+                role = self.all_roles.get(name)
+                if role is not None:
+                    role.copy_link_conditions(src)
+            return
+
         user = self._get_role(name1)
         role = self._get_role(name2)
         user.remove_role(role)
-
-        if self.matching_func != None:
-            for r in self.all_roles.values():
-                if r.name != user.name and self._matching_fn(user.name, r.name, MatchOrder.PATTERN_STR):
-                    r.remove_role(role)
-                if r.name != role.name and self._matching_fn(role.name, r.name, MatchOrder.PATTERN_STR):
-                    role.remove_role(r)
 
     def has_link(self, name1, name2, *domain):
         return self._query([name1, name2], lambda user, role: self._has_link(name2, [user], self.max_hierarchy_level))

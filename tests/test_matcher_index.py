@@ -292,7 +292,7 @@ class TestMatcherIndex(TestCase):
             if index.candidates(e.model, e.model["m"]["m"].value, "r", "p", request) is not None:
                 used += 1
 
-            if not pattern and rnd.randrange(10) == 0:
+            if rnd.randrange(10) == 0:
                 e.remove_grouping_policy(*rnd.choice(links))
             if rnd.randrange(10) == 0:
                 e.remove_policy(*rnd.choice(rules))
