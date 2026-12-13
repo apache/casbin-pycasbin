@@ -16,7 +16,7 @@
 # under the License.
 
 [project]
-name = "apache-casbin"
+name = "pycasbin"
 version = "2.9.0"
 authors = [
     {name = "Apache Casbin (Incubating)", email = "dev@casbin.apache.org"},

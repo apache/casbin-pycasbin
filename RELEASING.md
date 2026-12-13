@@ -27,7 +27,7 @@ While incubation status is not necessarily a reflection of the completeness or s
 
 Apache source packages are the release artifacts. PyPI wheels and sdists are convenience distributions built from the approved Apache source. Historical versions through 2.8.0 predate incubation. A branch build or GitHub tag does not establish release approval.
 
-The Apache distribution is `apache-casbin` and the import package remains `casbin`. The package identity is separate from registry ownership and release approval. Avoid co-installing legacy `casbin`/`pycasbin`, which contain overlapping import files. Adapter dependency migrations are separate components and do not silently substitute an old core in candidate verification.
+Keep the existing PyPI distribution `pycasbin` and the Python import `casbin`. The older 1.x distribution `casbin` installs overlapping files. Check adapter requirements before testing in a clean environment.
 
 The synchronized enforcer uses the standard-library-based lock in `casbin/util/rwlock.py`. It retains writer preference, shared read contexts, and release from another thread. Review the change and its compatibility checks alongside the source artifacts.
 
@@ -67,7 +67,7 @@ https://downloads.apache.org/incubator/casbin/pycasbin-X.Y.Z-incubating/
 
 Create the final `vX.Y.Z` tag at the approved candidate commit. A final-tag push performs no publication. After the approvals and ASF promotion, dispatch `release.yml` **from master** with that existing tag and the actual public project and IPMC result-thread URLs. The URLs are auditable references; a URL-shaped string does not prove that a vote passed. The release manager must validate their scope, votes and candidate binding before dispatch.
 
-Before the first upload of `apache-casbin`, have a project-designated PyPI maintainer configure a pending Trusted Publisher for owner `apache`, repository `casbin-pycasbin`, workflow `release.yml`, and environment `pypi`. Use the same publisher configuration on the PyPI project if it already exists. Configure the matching GitHub Actions environment. A pending publisher does not reserve the name. Record who administers the PyPI project and the GitHub environment.
+Have a project owner configure Trusted Publishing on the existing [pycasbin project](https://pypi.org/manage/project/pycasbin/settings/publishing/) for owner `apache`, repository `casbin-pycasbin`, workflow `release.yml` and environment `pypi`. Restrict deployments to the release branch. Record who administers the project and the GitHub environment. Use a newly approved source release if an older tag has a different distribution name.
 
 The workflow refuses an existing GitHub release, validates the tag and committed version, and verifies the promoted ASF originals against the tag, KEYS and SHA-512. The build job tests and packages the extracted approved source. A dedicated job in the `pypi` environment downloads the checked distributions from that run and uses Trusted Publishing. After that upload succeeds, a separate GitHub job uses the same run's verified source assets and release notes. The final source bytes are carried forward from ASF distribution.
 

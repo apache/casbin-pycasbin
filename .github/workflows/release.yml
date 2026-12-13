@@ -70,6 +70,14 @@ jobs:
           INCUBATOR_RESULT: ${{ inputs.incubator_result }}
         run: |
           set -euo pipefail
+          python - <<'PY'
+          import tomllib
+          from pathlib import Path
+
+          project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+          if project["name"] != "pycasbin":
+              raise SystemExit("Expected the existing pycasbin distribution in the selected tag")
+          PY
           python .github/scripts/release.py meta "$TAG" >> "$GITHUB_OUTPUT"
           if [[ "$EVENT" == workflow_dispatch ]]; then
             [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
