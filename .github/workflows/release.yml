@@ -192,6 +192,7 @@ jobs:
     needs: [release, publish-pypi]
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
     steps:
       - name: Download the promoted ASF source and release notes from this run
@@ -213,3 +214,9 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "$TAG (Apache Casbin Incubating)" --notes-file release-notes.md \
             "$archive" "$archive.sha512" "$archive.asc"
+      - name: Add change log to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run release-notes.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f tag="$TAG"
