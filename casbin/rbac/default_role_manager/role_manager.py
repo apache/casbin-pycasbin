@@ -226,7 +226,7 @@ class RoleManager(RM):
         return self._query([name1, name2], lambda user, role: self._has_link(name2, [user], self.max_hierarchy_level))
 
     def _has_link(self, name, roles, level):
-        if level <= 0 or len(roles) == 0:
+        if level < 0 or len(roles) == 0:
             return False
 
         next_roles = set()
@@ -246,7 +246,7 @@ class RoleManager(RM):
         a matching function is set, because has_link then also holds for names matching a pattern."""
         if self.matching_func is not None and self.matching_func is not _names_equal:
             return None
-        if self.max_hierarchy_level <= 0:
+        if self.max_hierarchy_level < 0:
             return []
 
         res = [name]
@@ -256,7 +256,7 @@ class RoleManager(RM):
                 return res
             seen = {name}
             current = [user]
-            for _ in range(self.max_hierarchy_level - 1):
+            for _ in range(self.max_hierarchy_level):
                 next_roles = []
                 for role in current:
                     for r in list(role.roles):

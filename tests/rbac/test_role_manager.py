@@ -146,6 +146,16 @@ class TestRoleManager(TestCase):
 
         self.assertFalse(rm.has_link("alice", "location_1/department_2"))
 
+    def test_has_link_max_hierarchy_level(self):
+        rm = self.get_role_manager()
+        for i in range(11):
+            rm.add_link("r%d" % i, "r%d" % (i + 1))
+
+        # r0 -> r10 is exactly 10 hops, which max_hierarchy_level=10 allows
+        self.assertTrue(rm.has_link("r0", "r10"))
+        # r0 -> r11 is 11 hops, beyond the limit
+        self.assertFalse(rm.has_link("r0", "r11"))
+
     def test_clear(self):
         rm = self.get_role_manager()
         rm.add_link("u1", "g1")
