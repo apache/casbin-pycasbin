@@ -374,7 +374,7 @@ class TestMatcherIndex(TestCase):
         rm.add_link("r1", "r2")
         rm.add_link("r2", "r3")
         rm.add_link("u2", "r1")
-        self.assertEqual(rm.get_linked_roles("u1"), ["u1", "r1", "r2"])
+        self.assertEqual(rm.get_linked_roles("u1"), ["u1", "r1", "r2", "r3"])
         self.assertEqual(rm.get_linked_roles("nobody"), ["nobody"])
         self.assertNotIn("nobody", rm.all_roles)
         for name in ["u1", "r1", "r2", "r3", "nobody"]:
