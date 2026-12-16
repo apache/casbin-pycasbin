@@ -405,6 +405,9 @@ def glob_match(string, pattern):
     if pattern.startswith("*/"):
         return glob_match(string, pattern[1:])
 
+    if string.endswith("/") and not (pattern.endswith(("/", "/**")) or pattern == "**"):
+        return False
+
     pattern = doublestar_to_wcmatch(pattern)
     return glob.globmatch(string, pattern, flags=glob.GLOBSTAR | glob.BRACE)
 

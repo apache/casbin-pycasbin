@@ -277,6 +277,17 @@ class TestBuiltinOperators(TestCase):
         self.assertTrue(util.glob_match_func("/foobar", "/foo*"))
         self.assertFalse(util.glob_match_func("/foobar", "/foo/*"))
 
+        self.assertFalse(util.glob_match_func("/foo/", "/foo"))
+        self.assertFalse(util.glob_match_func("/foo/", "/foo*"))
+        self.assertFalse(util.glob_match_func("/foo/bar/", "/foo/*"))
+        self.assertFalse(util.glob_match_func("/foo/", "**/foo"))
+        self.assertFalse(util.glob_match_func("/foo/", "**/foo**"))
+        self.assertTrue(util.glob_match_func("/foo/", "/foo/"))
+        self.assertTrue(util.glob_match_func("/foo/bar/", "/foo/*/"))
+        self.assertTrue(util.glob_match_func("/foo/", "/foo/**"))
+        self.assertTrue(util.glob_match_func("/foo/bar/", "/foo/**"))
+        self.assertTrue(util.glob_match_func("/foo/bar/", "**"))
+
         self.assertTrue(util.glob_match_func("/foo", "*/foo"))
         self.assertTrue(util.glob_match_func("/foo", "*/foo*"))
         self.assertFalse(util.glob_match_func("/foo", "*/foo/*"))
