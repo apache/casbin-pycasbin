@@ -30,10 +30,10 @@ Python 3.9 or newer is required. See [RELEASING.md](RELEASING.md) for source ver
 
 [![build](https://github.com/apache/casbin-pycasbin/actions/workflows/build.yml/badge.svg)](https://github.com/apache/casbin-pycasbin/actions/workflows/build.yml)
 [![Coverage Status](https://coveralls.io/repos/github/apache/casbin-pycasbin/badge.svg)](https://coveralls.io/github/apache/casbin-pycasbin)
-[![Version](https://img.shields.io/pypi/v/apache-casbin.svg)](https://pypi.org/project/apache-casbin/)
-[![PyPI - Wheel](https://img.shields.io/pypi/wheel/apache-casbin.svg)](https://pypi.org/project/apache-casbin/)
-[![Pyversions](https://img.shields.io/pypi/pyversions/apache-casbin.svg)](https://pypi.org/project/apache-casbin/)
-[![Download](https://static.pepy.tech/badge/apache-casbin)](https://pypi.org/project/apache-casbin/)
+[![Version](https://img.shields.io/pypi/v/pycasbin.svg)](https://pypi.org/project/pycasbin/)
+[![PyPI - Wheel](https://img.shields.io/pypi/wheel/pycasbin.svg)](https://pypi.org/project/pycasbin/)
+[![Pyversions](https://img.shields.io/pypi/pyversions/pycasbin.svg)](https://pypi.org/project/pycasbin/)
+[![Download](https://static.pepy.tech/badge/pycasbin)](https://pypi.org/project/pycasbin/)
 [![Discord](https://img.shields.io/discord/1022748306096537660?logo=discord&label=discord&color=5865F2)](https://discord.gg/S5UjpzGZjN)
 
 **News**: 🔥 How to use it with `Django` ? Try [Django Authorization](https://github.com/officialpycasbin/django-authorization), an authorization library for `Django` framework.
@@ -190,24 +190,14 @@ applications should validate addresses or treat that error as a denied request.
 
 ## Installation
 
-```
-python -m pip install apache-casbin
-```
-
-The Python import stays `import casbin`. When migrating an existing environment,
-remove both legacy distributions before installing the Apache distribution:
-
 ```sh
-python -m pip uninstall casbin pycasbin
-python -m pip install apache-casbin
+python -m pip install pycasbin
 ```
 
-These distributions own overlapping `casbin/` files and must not be installed
-together. Adapters that still declare a dependency on `casbin` or `pycasbin` can
-reinstall a legacy distribution; use a compatible adapter release declaring
-`apache-casbin`, or keep the existing environment until its migration is supported.
-The async adapter example below describes the API, not a claim that every
-published adapter has migrated its package dependencies.
+Existing 2.x users can upgrade with `python -m pip install --upgrade pycasbin`.
+The Python import remains `import casbin`. The older `casbin` distribution
+also installs files under `casbin/`. Do not install both in the same environment.
+Check adapter dependencies before migrating from the 1.x distribution.
 
 ## Documentation
 
