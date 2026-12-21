@@ -26,10 +26,6 @@ from casbin.rbac import ConditionalRoleManager as CRM
 Link = namedtuple("Link", ["user", "role"])
 
 
-def _names_equal(name1, name2):
-    return name1 == name2
-
-
 class MatchOrder(Enum):
     STR_PATTERN = 0
     PATTERN_STR = 1
@@ -244,7 +240,7 @@ class RoleManager(RM):
         """returns name and every role that name inherits within the maximum hierarchy level,
         that is, exactly the names n for which has_link(name, n) is true. It returns None when
         a matching function is set, because has_link then also holds for names matching a pattern."""
-        if self.matching_func is not None and self.matching_func is not _names_equal:
+        if self.matching_func is not None:
             return None
         if self.max_hierarchy_level < 0:
             return []
@@ -291,7 +287,6 @@ class DomainManagerBase(RM):
         self.max_hierarchy_level = max_hierarchy_level
         self.matching_func = None
         self.domain_matching_func = None
-        self.matching_func = _names_equal
 
     def add_matching_func(self, fn):
         self.matching_func = fn
@@ -375,7 +370,7 @@ class DomainManagerBase(RM):
     def get_linked_roles(self, name, *domain):
         """returns name and every role that name inherits in the domain, that is,
         exactly the names n for which has_link(name, n, domain) is true."""
-        if self.matching_func is not None and self.matching_func is not _names_equal:
+        if self.matching_func is not None:
             return None
         return self._get_role_manager(*domain).get_linked_roles(name)
 
