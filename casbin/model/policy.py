@@ -378,6 +378,10 @@ class Policy:
 
         return effected
 
+    def _set_rules(self, sec, ptype, rules):
+        """replaces the stored rules of a policy type."""
+        self[sec][ptype].policy = rules
+
     def remove_filtered_policy_returns_effects(self, sec, ptype, field_index, *field_values):
         """
         remove_filtered_policy_returns_effects removes policy rules based on field filters from the model.
@@ -398,7 +402,7 @@ class Policy:
             else:
                 tmp.append(rule)
 
-        self[sec][ptype].policy = tmp
+        self._set_rules(sec, ptype, tmp)
         if effects:
             self[sec][ptype].policy_version += 1
 
@@ -420,7 +424,7 @@ class Policy:
             else:
                 tmp.append(rule)
 
-        self[sec][ptype].policy = tmp
+        self._set_rules(sec, ptype, tmp)
         if res:
             self[sec][ptype].policy_version += 1
 

@@ -37,3 +37,12 @@ class FastModel(Model):
         """clears all current policy."""
         super().clear_policy()
         self.model["p"]["p"].policy = FastPolicy(self._cache_key_order)
+
+    def _set_rules(self, sec: str, ptype: str, rules: Sequence[Sequence[str]]) -> None:
+        """replaces the stored rules, keeping the policy that enforce() filters a FastPolicy."""
+        if sec == "p" and ptype == "p":
+            policy = FastPolicy(self._cache_key_order)
+            for rule in rules:
+                policy.append(rule)
+            rules = policy
+        super()._set_rules(sec, ptype, rules)
