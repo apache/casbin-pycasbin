@@ -408,6 +408,17 @@ class TestBuiltinOperators(TestCase):
         self.assertTrue(util.glob_match_func("*", "\\*"))
         self.assertTrue(util.glob_match_func("\\*", "\\\\\\*"))
 
+        # Patterns containing commas with a trailing "/**" must not be split by brace expansion
+        self.assertTrue(util.glob_match_func("/foo,bar", "/foo,bar/**"))
+        self.assertTrue(util.glob_match_func("/foo,bar/baz", "/foo,bar/**"))
+        self.assertTrue(util.glob_match_func("/foo,bar/a/b", "/foo,bar/**"))
+        self.assertFalse(util.glob_match_func("/foo", "/foo,bar/**"))
+        self.assertFalse(util.glob_match_func("bar", "/foo,bar/**"))
+        self.assertFalse(util.glob_match_func("/foo/baz", "/foo,bar/**"))
+        self.assertTrue(util.glob_match_func("/a/x", "/{a,b}/**"))
+        self.assertTrue(util.glob_match_func("/b", "/{a,b}/**"))
+        self.assertFalse(util.glob_match_func("/c/x", "/{a,b}/**"))
+
     def test_ip_match(self):
         self.assertTrue(util.ip_match_func("192.168.2.123", "192.168.2.0/24"))
         self.assertFalse(util.ip_match_func("192.168.2.123", "192.168.3.0/24"))
