@@ -434,12 +434,7 @@ class Policy:
         if ptype not in self[sec]:
             return values
 
-        for rule in self[sec][ptype].policy:
-            value = rule[field_index]
-            if value not in values:
-                values.append(value)
-
-        return values
+        return util.array_remove_duplicates(rule[field_index] for rule in self[sec][ptype].policy)
 
     def get_values_for_field_in_policy_all_types_by_name(self, sec, field):
         """gets all values for a field for all rules in a policy of all ptypes, duplicated values are removed."""
