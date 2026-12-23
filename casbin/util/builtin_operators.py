@@ -398,7 +398,7 @@ def glob_match(string, pattern):
 
         if result_pattern.endswith("/**"):
             base_pattern = result_pattern[:-3]
-            result_pattern = "{" + base_pattern + "," + result_pattern + "}"
+            return [base_pattern, result_pattern]
 
         return result_pattern
 
