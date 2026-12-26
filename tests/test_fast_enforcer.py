@@ -23,6 +23,8 @@ from unittest import TestCase
 
 import casbin
 from casbin import FastPolicy
+from casbin.model import FastModel, Model
+from casbin.persist.adapters.string_adapter import StringAdapter
 
 
 def get_examples(path):
@@ -149,3 +151,58 @@ class TestFastEnforcer(TestCaseBase):
         self.assertTrue(e.enforce("alice", "data1", "write"))
         self.assertTrue(e.enforce("bob", "data2", "write"))
         self.assertEqual(len(e.get_policy()), 2)
+
+    def test_priority_models_enforce_like_enforcer(self) -> None:
+        explicit_model = """
+[request_definition]
+r = sub, obj, act
+
+[policy_definition]
+p = sub, obj, act, priority, eft
+
+[role_definition]
+g = _, _
+
+[policy_effect]
+e = priority(p.eft) || deny
+
+[matchers]
+m = g(r.sub, p.sub) && r.obj == p.obj && r.act == p.act
+"""
+        explicit_policy = """
+p, data1_deny_group, data1, read, 10, deny
+p, data2_allow_group, data2, read, 10, allow
+p, alice, data1, read, 1, allow
+p, bob, data2, read, 1, deny
+g, alice, data1_deny_group
+g, bob, data2_allow_group
+"""
+
+        def explicit(model_class):
+            m = model_class([1, 2]) if model_class is FastModel else model_class()
+            m.load_model_from_text(explicit_model)
+            return m, StringAdapter(explicit_policy)
+
+        cases = {
+            "explicit": (explicit, [["alice", "data1", "read", "0", "deny"], ["bob", "data2", "read", "20", "allow"]]),
+            "implicit": (
+                lambda c: (get_examples("priority_model.conf"), get_examples("priority_policy.csv")),
+                [["alice", "data2", "read", "allow"], ["bob", "data2", "read", "allow"]],
+            ),
+            "subject": (
+                lambda c: (get_examples("subject_priority_model.conf"), get_examples("subject_priority_policy.csv")),
+                [["bob", "data1", "read", "allow"]],
+            ),
+        }
+        requests = [(s, o, "read") for s in ("alice", "bob", "jane", "admin") for o in ("data1", "data2")]
+        for name, (args, added) in cases.items():
+            with self.subTest(model=name):
+                e = casbin.Enforcer(*args(Model))
+                fast = self.get_enforcer(*args(FastModel), [1, 2])
+                for enforcer in (e, fast):
+                    enforcer.enable_auto_save(False)
+                    enforcer.add_policies(added)
+
+                self.assertIsInstance(fast.model.model["p"]["p"].policy, FastPolicy)
+                self.assertEqual(fast.get_policy(), e.get_policy())
+                self.assertEqual([fast.enforce(*r) for r in requests], [e.enforce(*r) for r in requests])

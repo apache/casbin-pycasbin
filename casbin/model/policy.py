@@ -131,7 +131,10 @@ class Policy:
         if self.has_policy(sec, ptype, rule):
             return False
         counts = assertion.rule_counts()
-        assertion.policy.append(rule)
+        # a policy that is not a list is reordered as a list and written back
+        reorder = sec == "p" and assertion.priority_index >= 0 and not isinstance(assertion.policy, list)
+        policy = list(assertion.policy) if reorder else assertion.policy
+        policy.append(rule)
         if counts is not None:
             counts.add(rule)
 
@@ -139,17 +142,17 @@ class Policy:
             try:
                 idx_insert = int(rule[assertion.priority_index])
 
-                i = len(assertion.policy) - 1
+                i = len(policy) - 1
                 for i in range(i, 0, -1):
                     try:
-                        idx = int(assertion.policy[i - 1][assertion.priority_index])
+                        idx = int(policy[i - 1][assertion.priority_index])
                     except Exception as e:
                         print(e)
 
                     if idx > idx_insert:
-                        tmp = assertion.policy[i]
-                        assertion.policy[i] = assertion.policy[i - 1]
-                        assertion.policy[i - 1] = tmp
+                        tmp = policy[i]
+                        policy[i] = policy[i - 1]
+                        policy[i - 1] = tmp
                     else:
                         break
 
@@ -157,6 +160,8 @@ class Policy:
 
             except Exception as e:
                 print(e)
+            if reorder:
+                assertion.policy[:] = policy
 
         assertion.policy_map[DEFAULT_SEP.join(rule)] = len(assertion.policy) - 1
         assertion.policy_version += 1

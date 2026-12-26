@@ -128,7 +128,7 @@ class Model(Policy):
             if assertion.priority_index == -1:
                 continue
 
-            assertion.policy = sorted(
+            assertion.policy[:] = sorted(
                 assertion.policy,
                 key=lambda x: (
                     int(x[assertion.priority_index])
@@ -172,7 +172,7 @@ class Model(Policy):
                 name = self.get_name_with_domain(domain, policy[sub_index])
                 return subject_hierarchy_map.get(name, 0)
 
-            assertion.policy = sorted(assertion.policy, key=compare_policy)
+            assertion.policy[:] = sorted(assertion.policy, key=compare_policy)
             for i, policy in enumerate(assertion.policy):
                 assertion.policy_map[",".join(policy)] = i
             assertion.policy_version += 1

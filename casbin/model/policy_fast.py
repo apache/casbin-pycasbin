@@ -16,25 +16,30 @@
 # under the License.
 
 from contextlib import contextmanager
-from typing import Any, Container, Dict, Iterable, Iterator, Optional, Sequence, Set, cast
+from typing import Any, Container, Dict, Iterable, Iterator, Optional, Sequence, Tuple, cast
+
+# rules in policy order
+Rules = Dict[Tuple[str, ...], None]
 
 
-def in_cache(cache: Dict[str, Any], keys: Sequence[str]) -> Optional[Set[Sequence[str]]]:
+def in_cache(cache: Dict[str, Any], keys: Sequence[str]) -> Optional[Rules]:
     if keys[0] in cache:
         if len(keys) > 1:
             return in_cache(cache[keys[-0]], keys[1:])
-        return cast(Set[Sequence[str]], cache[keys[0]])
+        return cast(Rules, cache[keys[0]])
     else:
         return None
 
 
 class FastPolicy(Container[Sequence[str]]):
     _cache: Dict[str, Any]
-    _current_filter: Optional[Set[Sequence[str]]]
+    _rules: Rules
+    _current_filter: Optional[Rules]
     _cache_key_order: Sequence[int]
 
     def __init__(self, cache_key_order: Sequence[int]) -> None:
         self._cache = {}
+        self._rules = {}
         self._current_filter = None
         self._cache_key_order = cache_key_order
 
@@ -42,7 +47,7 @@ class FastPolicy(Container[Sequence[str]]):
         yield from self.__get_policy()
 
     def __len__(self) -> int:
-        return len(list(self.__get_policy()))
+        return len(self._rules if self._current_filter is None else self._current_filter)
 
     def __contains__(self, item: object) -> bool:
         if not isinstance(item, (list, tuple)) or len(self._cache_key_order) >= len(item):
@@ -64,13 +69,14 @@ class FastPolicy(Container[Sequence[str]]):
             if index != slice(None):
                 raise ValueError("only the whole policy can be replaced")
             rules = list(value)
-            self._cache = {}
-            self._current_filter = None
-            for rule in rules:
-                self.append(rule)
-            return
-        self.remove(self[index])
-        self.append(value)
+        else:
+            rules = list(self)
+            rules[index] = value
+        self._cache = {}
+        self._rules = {}
+        self._current_filter = None
+        for rule in rules:
+            self.append(rule)
 
     def index(self, item: Sequence[str]) -> int:
         for i, entry in enumerate(self):
@@ -87,9 +93,10 @@ class FastPolicy(Container[Sequence[str]]):
                 cache[key] = dict()
             cache = cache[key]
         if keys[-1] not in cache:
-            cache[keys[-1]] = set()
+            cache[keys[-1]] = {}
 
-        cache[keys[-1]].add(tuple(item))
+        cache[keys[-1]][tuple(item)] = None
+        self._rules[tuple(item)] = None
 
     def remove(self, policy: Sequence[str]) -> bool:
         keys = [policy[x] for x in self._cache_key_order]
@@ -97,18 +104,17 @@ class FastPolicy(Container[Sequence[str]]):
         if not exists:
             return True
 
-        exists.remove(tuple(policy))
+        del exists[tuple(policy)]
+        self._rules.pop(tuple(policy), None)
         return True
 
     def __get_policy(self) -> Iterable[Sequence[str]]:
-        if self._current_filter is not None:
-            return (list(x) for x in self._current_filter)
-        else:
-            return (list(v2) for v in self._cache.values() for v1 in v.values() for v2 in v1)
+        rules = self._rules if self._current_filter is None else self._current_filter
+        return (list(x) for x in rules)
 
     def apply_filter(self, *keys: str) -> None:
         value = in_cache(self._cache, keys)
-        self._current_filter = value or set()
+        self._current_filter = value or {}
 
     def clear_filter(self) -> None:
         self._current_filter = None
