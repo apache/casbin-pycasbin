@@ -317,6 +317,42 @@ class TestPolicy(TestCase):
             ],
         )
 
+    def test_get_values_for_field_in_policy(self):
+        m = Model()
+        m.load_model(get_examples("basic_model.conf"))
+        self.assertEqual(m.get_values_for_field_in_policy("p", "p", 0), [])
+
+        m.add_policies("p", "p", [["bob", "data2", "read"], ["alice", "data1", "read"], ["bob", "data1", "write"]])
+
+        # duplicates are removed and the first occurrence decides the order
+        self.assertEqual(m.get_values_for_field_in_policy("p", "p", 0), ["bob", "alice"])
+        self.assertEqual(m.get_values_for_field_in_policy("p", "p", 1), ["data2", "data1"])
+        self.assertEqual(m.get_values_for_field_in_policy("p", "p", 2), ["read", "write"])
+        self.assertEqual(m.get_values_for_field_in_policy("p", "p2", 0), [])
+        self.assertEqual(m.get_values_for_field_in_policy("g", "g", 0), [])
+
+    def test_get_values_for_field_in_policy_does_not_compare_all_values(self):
+        comparisons = 0
+
+        class CountingStr(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                nonlocal comparisons
+                comparisons += 1
+                return str.__eq__(self, other)
+
+        m = Model()
+        m.load_model(get_examples("basic_model.conf"))
+        users = [CountingStr(f"user{i}") for i in range(200)]
+        m.add_policies("p", "p", [[user, "data", "read"] for user in users])
+
+        comparisons = 0
+        values = m.get_values_for_field_in_policy("p", "p", 0)
+        # comparing every pair of users would take 19,900 comparisons
+        self.assertLess(comparisons, len(users))
+        self.assertEqual(values, users)
+
     def test_remove_policy(self):
         m = Model()
         m.load_model(get_examples("basic_model.conf"))
