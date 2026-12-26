@@ -59,6 +59,25 @@ class FastPolicy(Container[Sequence[str]]):
                 return entry
         raise KeyError("No such value exists")
 
+    def __setitem__(self, index: Any, value: Any) -> None:
+        if isinstance(index, slice):
+            if index != slice(None):
+                raise ValueError("only the whole policy can be replaced")
+            rules = list(value)
+            self._cache = {}
+            self._current_filter = None
+            for rule in rules:
+                self.append(rule)
+            return
+        self.remove(self[index])
+        self.append(value)
+
+    def index(self, item: Sequence[str]) -> int:
+        for i, entry in enumerate(self):
+            if tuple(entry) == tuple(item):
+                return i
+        raise ValueError("No such value exists")
+
     def append(self, item: Sequence[str]) -> None:
         cache = self._cache
         keys = [item[x] for x in self._cache_key_order]

@@ -292,8 +292,10 @@ class Policy:
                 if old_rule[priority_index] != new_rule[priority_index]:
                     raise Exception("New rule should have the same priority with old rule.")
 
+        policy = list(ast.policy)
         for idx, new_rule in zip(old_rules_index, new_rules):
-            ast.policy[idx] = new_rule
+            policy[idx] = new_rule
+        ast.policy[:] = policy
 
         ast.policy_version += 1
         return True
@@ -398,8 +400,8 @@ class Policy:
             else:
                 tmp.append(rule)
 
-        self[sec][ptype].policy = tmp
         if effects:
+            self[sec][ptype].policy[:] = tmp
             self[sec][ptype].policy_version += 1
 
         return effects
@@ -420,8 +422,8 @@ class Policy:
             else:
                 tmp.append(rule)
 
-        self[sec][ptype].policy = tmp
         if res:
+            self[sec][ptype].policy[:] = tmp
             self[sec][ptype].policy_version += 1
 
         return res

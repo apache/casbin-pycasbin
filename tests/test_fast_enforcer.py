@@ -112,3 +112,40 @@ class TestFastEnforcer(TestCaseBase):
 
         self.assertTrue(e.enforce("alice", "data1", "read"))
         self.assertFalse(e.enforce("alice2", "data1", "read"))
+
+    def test_able_to_enforce_after_removing_filtered_policy(self) -> None:
+        for obj, alice_allowed in (("unknown", True), ("data1", False)):
+            with self.subTest(obj=obj):
+                e = self.get_enforcer(
+                    get_examples("basic_model.conf"),
+                    get_examples("basic_policy.csv"),
+                    [2, 1],
+                )
+
+                e.remove_filtered_policy(1, obj)
+
+                self.assertIsInstance(e.model.model["p"]["p"].policy, FastPolicy)
+                self.assertEqual(e.enforce("alice", "data1", "read"), alice_allowed)
+                self.assertTrue(e.enforce("bob", "data2", "write"))
+
+    def test_able_to_enforce_after_updating_policy(self) -> None:
+        e = self.get_enforcer(
+            get_examples("basic_model.conf"),
+            get_examples("basic_policy.csv"),
+            [2, 1],
+        )
+        e.enable_auto_save(False)
+
+        self.assertTrue(e.update_policy(["alice", "data1", "read"], ["alice", "data1", "write"]))
+        self.assertTrue(
+            e.update_policies(
+                [["alice", "data1", "write"], ["bob", "data2", "write"]],
+                [["bob", "data2", "write"], ["alice", "data1", "write"]],
+            )
+        )
+
+        self.assertIsInstance(e.model.model["p"]["p"].policy, FastPolicy)
+        self.assertFalse(e.enforce("alice", "data1", "read"))
+        self.assertTrue(e.enforce("alice", "data1", "write"))
+        self.assertTrue(e.enforce("bob", "data2", "write"))
+        self.assertEqual(len(e.get_policy()), 2)
