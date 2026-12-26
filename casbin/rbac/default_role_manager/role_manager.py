@@ -385,19 +385,92 @@ class DomainManagerBase(RM):
 
 class DomainManager(DomainManagerBase):
     def __init__(self, max_hierarchy_level=10, max_cached_role_managers=1000):
-        """Caches one role manager per domain.
+        """Without a name matching function, answers queries by searching the links of
+        the domain and of the domain patterns matching it, so that the links of a pattern
+        domain such as "*" are stored once rather than copied into every domain checked.
+        With a name matching function, caches one role manager per domain instead.
 
-        max_cached_role_managers limits the cache; the least recently used role
-        manager is evicted when the limit is exceeded. Pass 0 or None for no limit.
+        max_cached_role_managers limits these caches; the least recently used entry
+        is evicted when the limit is exceeded. Pass 0 or None for no limit.
         ConditionalDomainManager does not use this limit because its link
         conditions live in the role managers.
         """
         super().__init__(max_hierarchy_level)
         self.max_cached_role_managers = max_cached_role_managers
         self.rm_map = OrderedDict()  # type: OrderedDict[str, RoleManager]
+        self._roles = dict()
+        self._users = dict()
+        self._matched_domains = OrderedDict()
+        self._domain_lock = threading.Lock()
 
     def _rebuild(self):
         self.rm_map = OrderedDict()
+
+    def _searches_links(self):
+        """reports whether queries search the links of the matching domains directly,
+        which needs no role manager per domain. That is the case without a name matching function."""
+        return self.matching_func is None or self.matching_func is _names_equal
+
+    def _compute_matched_domains(self, domain):
+        domains = [domain] if domain in self.all_links else []
+        for domain2 in list(self.all_links):
+            if domain2 != domain and match_error_handler(self.domain_matching_func, domain, domain2):
+                domains.append(domain2)
+        return domains
+
+    def _get_matched_domains(self, domain):
+        """returns the stored domains whose links apply in domain: domain itself and the patterns matching it."""
+        if self.domain_matching_func is None:
+            return [domain] if domain in self.all_links else []
+
+        with self._domain_lock:
+            domains = self._matched_domains.get(domain)
+            if domains is not None:
+                if self.max_cached_role_managers and self.max_cached_role_managers > 0:
+                    self._matched_domains.move_to_end(domain)
+                return domains
+
+        domains = self._compute_matched_domains(domain)
+        with self._domain_lock:
+            self._matched_domains[domain] = domains
+            if self.max_cached_role_managers and self.max_cached_role_managers > 0:
+                while len(self._matched_domains) > self.max_cached_role_managers:
+                    self._matched_domains.popitem(last=False)
+        return domains
+
+    def _add_matched_domain(self, domain2):
+        """adds a newly stored domain to the cached domains it applies in."""
+        with self._domain_lock:
+            for domain, domains in self._matched_domains.items():
+                if domain == domain2:
+                    domains.insert(0, domain2)
+                elif match_error_handler(self.domain_matching_func, domain, domain2):
+                    domains.append(domain2)
+
+    def _graphs(self, graphs, *domain):
+        domain = self._get_domain(*domain)
+        return [graphs[d] for d in self._get_matched_domains(domain) if d in graphs]
+
+    def _neighbors(self, graphs, name):
+        res = dict()
+        for graph in graphs:
+            names = graph.get(name)
+            if names:
+                res.update(dict.fromkeys(names))
+        return list(res)
+
+    def _add_edge(self, graphs, domain, name1, name2):
+        graphs.setdefault(domain, dict()).setdefault(name1, set()).add(name2)
+
+    def _remove_edge(self, graphs, domain, name1, name2):
+        graph = graphs.get(domain)
+        if graph is None or name1 not in graph:
+            return
+        graph[name1].discard(name2)
+        if not graph[name1]:
+            del graph[name1]
+            if not graph:
+                del graphs[domain]
 
     def _get_role_manager(self, *domain):
         domain1 = self._get_domain(*domain)
@@ -427,6 +500,8 @@ class DomainManager(DomainManagerBase):
 
     def add_matching_func(self, fn):
         super().add_matching_func(fn)
+        if self._searches_links():
+            self.rm_map = OrderedDict()
         for rm in self.rm_map.values():
             rm.add_matching_func(fn)
 
@@ -434,34 +509,112 @@ class DomainManager(DomainManagerBase):
         super().add_domain_matching_func(fn)
         for rm in self.rm_map.values():
             rm.add_domain_matching_func(fn)
+        with self._domain_lock:
+            self._matched_domains = OrderedDict()
         self._rebuild()
 
     def clear(self):
         super().clear()
         self.rm_map = OrderedDict()
+        self._roles = dict()
+        self._users = dict()
+        with self._domain_lock:
+            self._matched_domains = OrderedDict()
 
     def add_link(self, name1, name2, *domain):
+        domain1 = self._get_domain(*domain)
+        new_domain = domain1 not in self.all_links
         super().add_link(name1, name2, *domain)
+        self._add_edge(self._roles, domain1, name1, name2)
+        self._add_edge(self._users, domain1, name2, name1)
+        if new_domain and self.domain_matching_func is not None:
+            self._add_matched_domain(domain1)
         for _, rm in self._affected_role_managers(*domain):
             rm.add_link(name1, name2, *domain)
 
     def delete_link(self, name1, name2, *domain):
-        super().delete_link(name1, name2, *domain)
+        domain1 = self._get_domain(*domain)
+        new_domain = domain1 not in self.all_links
+        try:
+            super().delete_link(name1, name2, *domain)
+        finally:
+            if new_domain and domain1 in self.all_links and self.domain_matching_func is not None:
+                self._add_matched_domain(domain1)
+        self._remove_edge(self._roles, domain1, name1, name2)
+        self._remove_edge(self._users, domain1, name2, name1)
         grant_domains = self._grant_domains(name1, name2)
         for domain2, rm in self._affected_role_managers(*domain):
             if not self._link_granted(domain2, grant_domains):
                 rm.delete_link(name1, name2, *domain)
 
     def has_link(self, name1, name2, *domain):
-        return super().has_link(name1, name2, *domain)
+        if not self._searches_links():
+            return super().has_link(name1, name2, *domain)
+        graphs = self._graphs(self._roles, *domain)
+        if self.max_hierarchy_level < 0:
+            return False
+        if name1 == name2:
+            return True
+        seen = {name1}
+        current = [name1]
+        for _ in range(self.max_hierarchy_level):
+            next_names = []
+            for name in current:
+                for graph in graphs:
+                    roles = graph.get(name)
+                    if not roles:
+                        continue
+                    if name2 in roles:
+                        return True
+                    for role in roles:
+                        if role not in seen:
+                            seen.add(role)
+                            next_names.append(role)
+            if not next_names:
+                return False
+            current = next_names
+        return False
 
     def get_roles(self, name, *domain):
-        return super().get_roles(name, *domain)
+        if not self._searches_links():
+            return super().get_roles(name, *domain)
+        return self._neighbors(self._graphs(self._roles, *domain), name)
 
     def get_users(self, name, *domain):
-        return super().get_users(name, *domain)
+        if not self._searches_links():
+            return super().get_users(name, *domain)
+        return self._neighbors(self._graphs(self._users, *domain), name)
+
+    def get_linked_roles(self, name, *domain):
+        """returns name and every role that name inherits in the domain, that is,
+        exactly the names n for which has_link(name, n, domain) is true."""
+        if not self._searches_links():
+            return None
+        graphs = self._graphs(self._roles, *domain)
+        if self.max_hierarchy_level < 0:
+            return []
+        res = [name]
+        seen = {name}
+        current = [name]
+        for _ in range(self.max_hierarchy_level):
+            next_names = []
+            for n in current:
+                for role in self._neighbors(graphs, n):
+                    if role not in seen:
+                        seen.add(role)
+                        res.append(role)
+                        next_names.append(role)
+            if not next_names:
+                break
+            current = next_names
+        return res
 
     def print_roles(self):
+        if self._searches_links():
+            for domain, graph in list(self._roles.items()):
+                line = ", ".join(f"{name} < ({', '.join(sorted(roles))})" for name, roles in graph.items())
+                self.logger.debug(f"{domain}: {line}")
+            return
         for domain, rm in self.rm_map.items():
             line = rm.to_string()
             self.logger.debug(f"{domain}: {line}")
@@ -620,6 +773,9 @@ class ConditionalRoleManager(RoleManager, CRM):
 
 
 class ConditionalDomainManager(DomainManager, ConditionalRoleManager):
+    def _searches_links(self):
+        return False
+
     def _get_role_manager(self, *domain):
         return self._get_conditional_role_manager(*domain)
 

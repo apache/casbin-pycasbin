@@ -21,6 +21,7 @@ from casbin.util import key_match, regex_match_func
 import time
 from concurrent.futures import ThreadPoolExecutor
 import re
+import random
 
 
 class TestRoleManager(TestCase):
@@ -301,6 +302,7 @@ class TestDomainManager(TestRoleManager):
 
     def test_domain_role_manager_cache_limit(self):
         rm = default_role_manager.DomainManager(max_hierarchy_level=10, max_cached_role_managers=2)
+        rm.add_matching_func(lambda name1, name2: name1 == name2)
         rm.add_link("u1", "g1", "domain1")
         rm.add_link("u2", "g2", "domain2")
         rm.add_link("u3", "g3", "domain3")
@@ -317,12 +319,63 @@ class TestDomainManager(TestRoleManager):
 
     def test_domain_role_manager_cache_unbounded(self):
         rm = default_role_manager.DomainManager(max_hierarchy_level=10, max_cached_role_managers=0)
+        rm.add_matching_func(lambda name1, name2: name1 == name2)
         for i in range(5):
             rm.add_link(f"u{i}", f"g{i}", f"domain{i}")
 
         for i in range(5):
             self.assertTrue(rm.has_link(f"u{i}", f"g{i}", f"domain{i}"))
         self.assertEqual(len(rm.rm_map), 5)
+
+    def test_domain_pattern_links_not_copied(self):
+        rm = default_role_manager.DomainManager(max_hierarchy_level=10, max_cached_role_managers=2)
+        rm.add_domain_matching_func(key_match)
+        for i in range(10):
+            rm.add_link(f"group{i}", "editor", f"resource{i}")
+            rm.add_link(f"user{i}", f"group{i}", "*")
+
+        for _ in range(2):
+            for i in range(10):
+                self.assertTrue(rm.has_link(f"user{i}", "editor", f"resource{i}"))
+                self.assertFalse(rm.has_link(f"user{i}", "editor", f"resource{(i + 1) % 10}"))
+        self.assertEqual(len(rm.rm_map), 0)
+        self.assertEqual(len(rm._matched_domains), 2)
+
+        rm.add_link("user0", "editor", "resource*")
+        self.assertTrue(rm.has_link("user0", "editor", "resource9"))
+        self.assertTrue(rm.has_link("user0", "editor", "resource5"))
+        rm.delete_link("user0", "editor", "resource*")
+        self.assertFalse(rm.has_link("user0", "editor", "resource9"))
+
+    def test_domain_search_matches_role_managers(self):
+        rng = random.Random(457)
+        names = [f"n{i}" for i in range(8)]
+        domains = ["d1", "d2", "d3", "d*", "*", "e1"]
+        for level in (0, 1, 2, 10):
+            searched = default_role_manager.DomainManager(level, max_cached_role_managers=2)
+            copied = default_role_manager.DomainManager(level, max_cached_role_managers=2)
+            copied.add_matching_func(lambda name1, name2: name1 == name2)
+            for rm in (searched, copied):
+                rm.add_domain_matching_func(key_match)
+            links = set()
+            for _ in range(300):
+                link = (rng.choice(names), rng.choice(names), rng.choice(domains))
+                for rm in (searched, copied):
+                    if link in links:
+                        rm.delete_link(*link)
+                    else:
+                        rm.add_link(*link)
+                links ^= {link}
+
+                domain = rng.choice(domains + ["d9", "x"])
+                name1, name2 = rng.choice(names), rng.choice(names)
+                self.assertEqual(searched.has_link(name1, name2, domain), copied.has_link(name1, name2, domain))
+                self.assertEqual(sorted(searched.get_roles(name1, domain)), sorted(copied.get_roles(name1, domain)))
+                self.assertEqual(sorted(searched.get_users(name1, domain)), sorted(copied.get_users(name1, domain)))
+                self.assertEqual(
+                    sorted(searched.get_linked_roles(name1, domain)),
+                    sorted(n for n in names if copied.has_link(name1, n, domain)),
+                )
 
     def test_domain_role(self):
         rm = self.get_role_manager()
