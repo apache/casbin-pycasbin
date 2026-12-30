@@ -16,6 +16,7 @@
 # under the License.
 
 import os
+import tempfile
 from unittest import TestCase
 import casbin
 from tests.test_enforcer import get_examples, get_examples_copy
@@ -279,6 +280,33 @@ class TestFilteredFileAdapter(TestCase):
         self.assertFalse(filter_line("invalid_line", [[""], [""]]))
 
         self.assertFalse(filter_line("p, admin, domain1, data1, read", None))
+
+    def test_filter_line_reads_fields_like_load_policy_line(self):
+        """A comma inside quotes or brackets does not start a new field."""
+        self.assertFalse(filter_line('p, alice, "data1, data2", read', [["", "", "read"], []]))
+        self.assertFalse(filter_line('p, alice, "data1, data2", read', [["", "data1, data2"], []]))
+        self.assertFalse(filter_line('p, "alice", data1, read', [["alice"], []]))
+        self.assertFalse(filter_line("p, alice, f(a, b), read", [["", "f(a, b)", "read"], []]))
+        self.assertFalse(filter_line('g, alice, "admin, eu"', [[], ["", "admin, eu"]]))
+
+        self.assertTrue(filter_line('p, alice, "data1, data2", read', [["", "", "write"], []]))
+        self.assertTrue(filter_line('p, alice, "data1, read"', [["", "", "read"], []]))
+
+    def test_load_filtered_policy_with_quoted_fields(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = os.path.join(temp_dir, "policy.csv")
+            with open(path, "w") as file:
+                file.write('p, alice, "data1, data2", read\np, bob, data1, write\ng, carol, "admin, eu"\n')
+
+            e = casbin.Enforcer(get_examples("rbac_model.conf"), FilteredFileAdapter(path))
+            filter = Filter()
+            filter.P = ["", "", "read"]
+            filter.G = ["", "admin, eu"]
+            e.load_filtered_policy(filter)
+
+        self.assertEqual(e.get_policy(), [["alice", "data1, data2", "read"]])
+        self.assertEqual(e.get_grouping_policy(), [["carol", "admin, eu"]])
+        self.assertTrue(e.enforce("alice", "data1, data2", "read"))
 
     def test_filter_words_edge_cases(self):
         """Test the boundary cases of the filter_words function."""

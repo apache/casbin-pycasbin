@@ -20,6 +20,7 @@ import os
 from casbin import persist
 
 from .file_adapter import FileAdapter
+from ..adapter import _extract_tokens
 from ..adapter_filtered import FilteredAdapter
 
 
@@ -93,9 +94,9 @@ def filter_line(line, filter):
     if filter == None:
         return False
 
-    p = line.split(",")
-    if len(p) == 0:
-        return True
+    p = _extract_tokens(line)
+    if p is None:
+        return False
     filter_slice = []
 
     if p[0].strip() == "g":
