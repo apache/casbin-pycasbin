@@ -206,3 +206,16 @@ g, bob, data2_allow_group
                 self.assertIsInstance(fast.model.model["p"]["p"].policy, FastPolicy)
                 self.assertEqual(fast.get_policy(), e.get_policy())
                 self.assertEqual([fast.enforce(*r) for r in requests], [e.enforce(*r) for r in requests])
+
+    def test_loads_multiple_section_definitions(self) -> None:
+        model_path = get_examples("rbac_with_resource_roles_model.conf")
+        policy_path = get_examples("rbac_with_resource_roles_policy.csv")
+        e = casbin.Enforcer(model_path, policy_path)
+        fast = self.get_enforcer(model_path, policy_path, [2])
+
+        self.assertEqual(set(fast.model["g"].keys()), {"g", "g2"})
+        for sub in ("alice", "bob"):
+            for obj in ("data1", "data2"):
+                for act in ("read", "write"):
+                    self.assertEqual(fast.enforce(sub, obj, act), e.enforce(sub, obj, act))
+        self.assertTrue(fast.enforce("alice", "data2", "write"))
