@@ -15,7 +15,7 @@
 # specific language governing permissions and limitations
 # under the License.
 
-from typing import Any, Sequence
+from typing import Any, Optional, Sequence
 
 from .model import Model
 from .policy_fast import FastPolicy
@@ -28,10 +28,11 @@ class FastModel(Model):
         super().__init__()
         self._cache_key_order = cache_key_order
 
-    def add_def(self, sec: str, key: str, value: Any) -> None:
-        super().add_def(sec, key, value)
-        if sec == "p" and key == "p":
+    def add_def(self, sec: str, key: str, value: Any) -> Optional[bool]:
+        added = super().add_def(sec, key, value)
+        if added and sec == "p" and key == "p":
             self.model[sec][key].policy = FastPolicy(self._cache_key_order)
+        return added
 
     def clear_policy(self) -> None:
         """clears all current policy."""
