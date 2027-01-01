@@ -148,6 +148,10 @@ class TestBuiltinOperators(TestCase):
 
         self.assertFalse(util.key_match3_func("/myid/using/myresid", "/{id/using/{resId}"))
 
+        self.assertTrue(util.key_match3_func("/foo", "*"))
+        self.assertTrue(util.key_match3_func("/foo/bar", "*"))
+        self.assertTrue(util.key_match3_func("", "*"))
+
     def test_key_get3(self):
         self.assertEqual(util.key_get3("/foo", "/foo", "id"), "")
         self.assertEqual(util.key_get3("/foo", "/foo*", "id"), "")
@@ -201,6 +205,8 @@ class TestBuiltinOperators(TestCase):
     def test_key_match4(self):
         self.assertTrue(util.key_match4_func("/parent/123/child/123", "/parent/{id}/child/{id}"))
         self.assertFalse(util.key_match4_func("/parent/123/child/456", "/parent/{id}/child/{id}"))
+        self.assertTrue(util.key_match4_func("/foo", "*"))
+        self.assertTrue(util.key_match4_func("/parent/123/child/456", "*"))
 
         self.assertTrue(util.key_match4_func("/parent/123/child/123", "/parent/{id}/child/{another_id}"))
         self.assertTrue(util.key_match4_func("/parent/123/child/456", "/parent/{id}/child/{another_id}"))
@@ -221,6 +227,8 @@ class TestBuiltinOperators(TestCase):
     def test_key_match5_func(self):
         self.assertTrue(util.key_match5_func("/parent/child?status=1&type=2", "/parent/child"))
         self.assertFalse(util.key_match5_func("/parent?status=1&type=2", "/parent/child"))
+        self.assertTrue(util.key_match5_func("/foo", "*"))
+        self.assertTrue(util.key_match5_func("/foo/bar?status=1", "*"))
 
         self.assertTrue(util.key_match5_func("/parent/child/?status=1&type=2", "/parent/child/"))
         self.assertFalse(util.key_match5_func("/parent/child/?status=1&type=2", "/parent/child"))

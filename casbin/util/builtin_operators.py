@@ -203,6 +203,9 @@ def key_match3(key1, key2):
     For example, "/foo/bar" matches "/foo/*", "/resource1" matches "/{resource}"
     """
 
+    if key2 == "*":
+        return True
+
     key2 = key2.replace("/*", "/.*")
     key2 = KEY_MATCH3_PATTERN.sub(r"\g<1>[^\/]+\g<2>", key2, 0)
 
@@ -248,6 +251,9 @@ def key_match4(key1: str, key2: str) -> bool:
     "/parent/123/child/456" does not match "/parent/{id}/child/{id}"
     But key_match3 will match both.
     """
+    if key2 == "*":
+        return True
+
     key2 = key2.replace("/*", "/.*")
 
     tokens: [str] = []
@@ -296,6 +302,9 @@ def key_match5(key1: str, key2: str) -> bool:
     - "/parent/child1" and "/parent/child1" matches "/parent/*"
     - "/parent/child1?status=1" matches "/parent/*"
     """
+    if key2 == "*":
+        return True
+
     i = key1.find("?")
     if i != -1:
         key1 = key1[:i]
