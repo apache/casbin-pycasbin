@@ -16,4 +16,3 @@
 # under the License.
 
 simpleeval >= 1.0.5
-wcmatch >= 10.1

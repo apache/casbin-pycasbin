@@ -19,7 +19,6 @@ import ipaddress
 import re
 from functools import lru_cache
 from datetime import datetime
-import wcmatch.glob as glob
 
 KEY_MATCH2_PATTERN = re.compile(r"(.*?):[^\/]+(.*?)")
 KEY_MATCH3_PATTERN = re.compile(r"(.*?){[^\/]+?}(.*?)")
@@ -388,34 +387,299 @@ def range_match(pattern, pattern_index, test):
         return pattern_index
 
 
-def glob_match(string, pattern):
-    """determines whether string matches the pattern in glob expression."""
+_MAX_RUNE = 0x10FFFF
 
-    def doublestar_to_wcmatch(pattern):
-        """
-        Converts glob patterns with double stars (**) to wcmatch-compatible format.
-        """
-        parts = pattern.split("/")
-        new_parts = []
-        for part in parts:
-            if part == "**":
-                new_parts.append("**")
+
+def _bad_glob_pattern():
+    return ValueError("syntax error in pattern")
+
+
+def _index_unescaped_byte(s, c):
+    i = 0
+    while i < len(s):
+        if s[i] == "\\":
+            i += 1
+        elif s[i] == c:
+            return i
+        i += 1
+    return -1
+
+
+def _index_matched_closing_alt(s):
+    alts = 1
+    i = 0
+    while i < len(s):
+        if s[i] == "\\":
+            i += 1
+        elif s[i] == "{":
+            alts += 1
+        elif s[i] == "}":
+            alts -= 1
+            if alts == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _index_next_alt(s):
+    alts = 1
+    i = 0
+    while i < len(s):
+        if s[i] == "\\":
+            i += 1
+        elif s[i] == "{":
+            alts += 1
+        elif s[i] == "}":
+            alts -= 1
+        elif s[i] == "," and alts == 1:
+            return i
+        i += 1
+    return -1
+
+
+def _validate_glob_pattern(s):
+    alt_depth = 0
+    length = len(s)
+    i = 0
+    while i < length:
+        c = s[i]
+        if c == "\\":
+            i += 1
+            if i >= length:
+                return False
+        elif c == "[":
+            i += 1
+            if i >= length:
+                return False
+            if s[i] in "^!":
+                i += 1
+            if i >= length or s[i] == "]":
+                return False
+            while i < length:
+                if s[i] == "\\":
+                    i += 1
+                elif s[i] == "]":
+                    break
+                i += 1
             else:
-                part = re.sub(r"\*{2,}", "*", part)
-                new_parts.append(part)
-        result_pattern = "/".join(new_parts)
+                return False
+        elif c == "{":
+            alt_depth += 1
+        elif c == "}":
+            if alt_depth == 0:
+                return False
+            alt_depth -= 1
+        i += 1
+    return alt_depth == 0
 
-        if result_pattern.endswith("/**"):
-            base_pattern = result_pattern[:-3]
-            result_pattern = "{" + base_pattern + "," + result_pattern + "}"
 
-        return result_pattern
+def _is_zero_length_glob(pattern):
+    if pattern in ("", "*", "**", "/**", "**/", "/**/"):
+        return True
 
-    if pattern.startswith("*/"):
-        return glob_match(string, pattern[1:])
+    if pattern[0] == "{":
+        closing = _index_matched_closing_alt(pattern[1:])
+        if closing == -1:
+            raise _bad_glob_pattern()
+        closing += 1
 
-    pattern = doublestar_to_wcmatch(pattern)
-    return glob.globmatch(string, pattern, flags=glob.GLOBSTAR | glob.BRACE)
+        pattern_index = 1
+        while True:
+            comma = _index_next_alt(pattern[pattern_index:closing])
+            if comma == -1:
+                break
+            comma += pattern_index
+            if _is_zero_length_glob(pattern[pattern_index:comma] + pattern[closing + 1 :]):
+                return True
+            pattern_index = comma + 1
+        return _is_zero_length_glob(pattern[pattern_index:closing] + pattern[closing + 1 :])
+
+    if not _validate_glob_pattern(pattern):
+        raise _bad_glob_pattern()
+    return False
+
+
+def _glob_match(pattern, name, ds_pattern_bt, ds_name_bt, star_pattern_bt, star_name_bt, pattern_index, name_index):
+    """a port of Match() in github.com/bmatcuk/doublestar/v4, which Go Casbin uses for globMatch."""
+
+    pattern_len = len(pattern)
+    name_len = len(name)
+    start_of_segment = True
+    while name_index < name_len:
+        if pattern_index < pattern_len:
+            c = pattern[pattern_index]
+            if c == "*":
+                pattern_index += 1
+                if pattern_index < pattern_len and pattern[pattern_index] == "*":
+                    # "**" only spans directories as a whole segment, otherwise it acts like "*"
+                    pattern_index += 1
+                    if start_of_segment:
+                        if pattern_index >= pattern_len:
+                            return True
+                        if pattern[pattern_index] == "/":
+                            pattern_index += 1
+                            ds_pattern_bt = pattern_index
+                            ds_name_bt = name_index
+                            star_pattern_bt = -1
+                            star_name_bt = -1
+                            continue
+                start_of_segment = False
+                star_pattern_bt = pattern_index
+                star_name_bt = name_index
+                continue
+
+            elif c == "?":
+                start_of_segment = False
+                if name[name_index] != "/":
+                    pattern_index += 1
+                    name_index += 1
+                    continue
+
+            elif c == "[":
+                start_of_segment = False
+                pattern_index += 1
+                if pattern_index >= pattern_len:
+                    raise _bad_glob_pattern()
+                name_rune = ord(name[name_index])
+
+                matched = False
+                negate = pattern[pattern_index] in "!^"
+                if negate:
+                    pattern_index += 1
+                if pattern_index >= pattern_len or pattern[pattern_index] == "]":
+                    raise _bad_glob_pattern()
+
+                last = _MAX_RUNE
+                while pattern_index < pattern_len and pattern[pattern_index] != "]":
+                    pattern_rune = ord(pattern[pattern_index])
+                    pattern_index += 1
+
+                    if (
+                        last < _MAX_RUNE
+                        and pattern_rune == ord("-")
+                        and pattern_index < pattern_len
+                        and pattern[pattern_index] != "]"
+                    ):
+                        if pattern[pattern_index] == "\\":
+                            pattern_index += 1
+                        if pattern_index < pattern_len:
+                            pattern_rune = ord(pattern[pattern_index])
+                            pattern_index += 1
+                        else:
+                            pattern_rune = 0xFFFD
+                        if last <= name_rune <= pattern_rune:
+                            matched = True
+                            break
+                        last = _MAX_RUNE
+                        continue
+
+                    if pattern_rune == ord("\\"):
+                        if pattern_index < pattern_len:
+                            pattern_rune = ord(pattern[pattern_index])
+                            pattern_index += 1
+                        else:
+                            pattern_rune = 0xFFFD
+
+                    if pattern_rune == name_rune:
+                        matched = True
+                        break
+                    last = pattern_rune
+
+                if matched == negate:
+                    if pattern_index >= pattern_len:
+                        raise _bad_glob_pattern()
+                else:
+                    closing = _index_unescaped_byte(pattern[pattern_index:], "]")
+                    if closing == -1:
+                        raise _bad_glob_pattern()
+                    pattern_index += closing + 1
+                    name_index += 1
+                    continue
+
+            elif c == "{":
+                before = pattern_index
+                pattern_index += 1
+                closing = _index_matched_closing_alt(pattern[pattern_index:])
+                if closing == -1:
+                    raise _bad_glob_pattern()
+                closing += pattern_index
+
+                while True:
+                    comma = _index_next_alt(pattern[pattern_index:closing])
+                    if comma == -1:
+                        break
+                    comma += pattern_index
+                    if _glob_match(
+                        pattern[:before] + pattern[pattern_index:comma] + pattern[closing + 1 :],
+                        name,
+                        ds_pattern_bt,
+                        ds_name_bt,
+                        star_pattern_bt,
+                        star_name_bt,
+                        before,
+                        name_index,
+                    ):
+                        return True
+                    pattern_index = comma + 1
+                return _glob_match(
+                    pattern[:before] + pattern[pattern_index:closing] + pattern[closing + 1 :],
+                    name,
+                    ds_pattern_bt,
+                    ds_name_bt,
+                    star_pattern_bt,
+                    star_name_bt,
+                    before,
+                    name_index,
+                )
+
+            else:
+                if c == "\\":
+                    pattern_index += 1
+                    if pattern_index >= pattern_len:
+                        raise _bad_glob_pattern()
+                pattern_char = pattern[pattern_index]
+                if pattern_char == name[name_index]:
+                    pattern_index += 1
+                    name_index += 1
+                    start_of_segment = pattern_char == "/"
+                    continue
+                if pattern_index > 0 and pattern[pattern_index - 1] == "\\":
+                    pattern_index -= 1
+
+        if star_pattern_bt >= 0 and name[star_name_bt] != "/":
+            star_name_bt += 1
+            pattern_index = star_pattern_bt
+            name_index = star_name_bt
+            start_of_segment = False
+            continue
+
+        if ds_pattern_bt >= 0:
+            name_index = ds_name_bt
+            separator_found = False
+            while name_index < name_len:
+                name_index += 1
+                if name[name_index - 1] == "/":
+                    ds_name_bt = name_index
+                    pattern_index = ds_pattern_bt
+                    start_of_segment = True
+                    separator_found = True
+                    break
+            if separator_found:
+                continue
+
+        if pattern_index < pattern_len and not _validate_glob_pattern(pattern[pattern_index:]):
+            raise _bad_glob_pattern()
+        return False
+
+    return _is_zero_length_glob(pattern[pattern_index:])
+
+
+def glob_match(string, pattern):
+    """determines whether string matches the pattern in glob expression.
+    "**" matches zero or more directories, "{a,b}" matches either alternative,
+    and a trailing slash is significant, the same as Go Casbin."""
+
+    return _glob_match(pattern, string, -1, -1, -1, -1, 0, 0)
 
 
 def glob_match_func(*args):
